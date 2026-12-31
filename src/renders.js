@@ -1,6 +1,8 @@
 'use strict';
 const fs = require('fs');
 
+const DAY = 86400e3;
+
 /** Display copies of photos, each made once and then read from the cache folder. */
 class Renders {
   /**
@@ -16,7 +18,12 @@ class Renders {
 
   async get(photo, size) {
     const out = this.pathOf(photo, size);
-    if (fs.existsSync(out)) return out;
+    const saved = fs.statSync(out, { throwIfNoEntry: false });
+    if (saved) {
+      // The date tells the cache limit what is still in use. Once a day is enough.
+      if (Date.now() - saved.mtimeMs > DAY) await fs.promises.utimes(out, new Date(), new Date()).catch(() => {});
+      return out;
+    }
     if (this.failed.has(out)) throw this.failed.get(out);
     if (!this.pending.has(out)) {
       this.pending.set(out, this.render(photo, size, out)

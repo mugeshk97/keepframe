@@ -71,4 +71,6 @@ A file that changed after the folder was read is not trashed; use **Rescan** and
 
 Originals are never edited. Delete uses the system trash after a confirmation. Favorites and rejects are saved immediately in the app's data folder (`~/.config/Photo Viewer` on Linux), by file path, size and modified date. Moving, renaming or editing a photo outside the app therefore clears its mark, and a different photo that later gets the same name starts undecided.
 
+What a scan has read is saved every 15 seconds, so closing the app during a long first scan does not start it over. Thumbnails are limited to about 2 GB and full-size copies and converted videos to about 3 GB; those unused for longest go first.
+
 Run the tests with `npm test`.

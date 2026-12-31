@@ -10,6 +10,7 @@ const { Pool } = require('./pool');
 const { kindOf, mimeOf } = require('./formats');
 const { moveAll } = require('./move');
 const { copyPhotos, movePhotos, trashPhotos } = require('./batch');
+const { prune } = require('./cache');
 const { Renders } = require('./renders');
 const { candidates } = require('./similar');
 const { Events, isConnected } = require('./events');
@@ -18,6 +19,7 @@ const { VideoTool } = require('./video');
 const { readJson, writeJson } = require('./store');
 
 const FULL_CACHE_BYTES = 3e9;
+const THUMB_CACHE_BYTES = 2e9; // some 70,000 photos
 
 protocol.registerSchemesAsPrivileged([
   { scheme: 'photo', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } },
@@ -37,7 +39,10 @@ async function start() {
     // Left behind if the app closed while a picture was being written.
     for (const name of fs.readdirSync(dir)) if (/\.(tmp|jpg)$/.test(name)) fs.rmSync(path.join(dir, name), { force: true });
   }
-  pruneFullCache(fullDir);
+  // Full-size copies and converted videos are large, so only the latest are kept.
+  // Thumbnails are small, and those of events in use must not be made over and over.
+  const limitCache = () => Promise.all([prune(fullDir, FULL_CACHE_BYTES), prune(thumbDir, THUMB_CACHE_BYTES, 86400)])
+    .catch((err) => console.error(`The cache could not be tidied: ${err.message}`));
 
   const cores = os.availableParallelism();
   const exif = new ExifTool({ maxProcs: Math.max(2, Math.min(6, cores - 1)) });
@@ -212,7 +217,7 @@ async function start() {
     const result = await library.scan(event.folder, (batch) => {
       if (!win.isDestroyed()) win.webContents.send('batch', { token, ...batch });
     });
-    if (result && event === events.current) { scanned = true; noteProgress(); }
+    if (result && event === events.current) { scanned = true; noteProgress(); limitCache(); }
     return result;
   });
 
@@ -243,7 +248,7 @@ async function start() {
     await video.convert(clip.file, out, clip.duration, (fraction) => {
       if (!win.isDestroyed()) win.webContents.send('convert-progress', { id: photo.id, fraction });
     });
-    pruneFullCache(fullDir);
+    await limitCache();
   };
   ipcMain.handle('is-converted', (_e, id) => fs.existsSync(convertedPath(library.get(id))));
   ipcMain.handle('convert', (_e, id) => convert(library.get(id)));
@@ -327,7 +332,7 @@ async function start() {
   ipcMain.handle('reveal', (_e, id) => shell.showItemInFolder(library.get(id).file));
 
   app.on('window-all-closed', async () => {
-    library.saveAnalysis();
+    try { library.saveAnalysis(); library.saveIndexIfChanged(); } catch (err) { console.error(err.message); }
     pool.close();
     video.close();
     await exif.end().catch(() => {});
@@ -340,17 +345,4 @@ async function start() {
 // In a packaged app the program must be outside the archive to be run.
 function ffmpegPath() {
   return (require('ffmpeg-static') || 'ffmpeg').replace('app.asar', 'app.asar.unpacked');
-}
-
-// Full-size copies and converted videos are large, so only the most recent are kept.
-function pruneFullCache(dir) {
-  const files = fs.readdirSync(dir).filter((name) => !name.endsWith('.tmp')).map((name) => {
-    const stat = fs.statSync(path.join(dir, name));
-    return { file: path.join(dir, name), time: stat.mtimeMs, size: stat.size };
-  }).sort((a, b) => b.time - a.time);
-  let total = 0;
-  files.forEach(({ file, size }, i) => {
-    total += size;
-    if (i > 0 && total > FULL_CACHE_BYTES) fs.rmSync(file, { force: true });
-  });
 }

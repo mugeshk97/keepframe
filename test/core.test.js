@@ -545,3 +545,52 @@ test('counts the photos left to decide', async (t) => {
   lib.setMarks([[p['a.jpg'], 'favorite'], [p['b.jpg'], 'rejected']]);
   assert.deepEqual(lib.progress(), { left: 1, total: 3 });
 });
+
+test('a long first scan that is interrupted keeps what it has read', async (t) => {
+  const dir = tmp(t), data = tmp(t);
+  const names = Array.from({ length: 60 }, (_, i) => `p${i}.jpg`);
+  for (const f of names) fs.writeFileSync(path.join(dir, f), f);
+  let reads = 0;
+  const lib = new Library(data, async () => { if (++reads > 40) await new Promise(() => {}); return {}; }); // stalls, as if closed here
+  lib.saveEvery = 0;
+  lib.scan(dir, () => {});
+  await new Promise((r) => setTimeout(r, 100));
+  let again = 0;
+  await new Library(data, async () => { again++; return {}; }).scan(dir, () => {});
+  assert.ok(again > 0 && again <= 40, `${again} read again`);
+});
+
+test('closing saves metadata only when something was read', async (t) => {
+  const { dir, data, lib } = await library(t, ['a.jpg']);
+  const file = path.join(data, 'index.json');
+  fs.rmSync(file);
+  lib.saveIndexIfChanged();
+  assert.equal(fs.existsSync(file), false);
+  fs.writeFileSync(path.join(dir, 'b.jpg'), 'b');
+  await lib.load(path.join(dir, 'b.jpg'));
+  lib.saveIndexIfChanged();
+  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).entries.length, 2);
+});
+
+test('the cache drops the least recently used files over its limit', async (t) => {
+  const { prune } = require('../src/cache');
+  const dir = tmp(t), now = Date.now() / 1000, day = 86400;
+  const put = (name, age, size = 100) => { fs.writeFileSync(path.join(dir, name), 'x'.repeat(size)); fs.utimesSync(path.join(dir, name), now - age, now - age); };
+  put('old', 9 * day); put('older', 10 * day); put('new', 3 * day); put('busy.tmp', 20 * day);
+  await prune(dir, 1000);
+  assert.equal(fs.readdirSync(dir).length, 4);
+  await prune(dir, 200);
+  assert.deepEqual(fs.readdirSync(dir).sort(), ['busy.tmp', 'new', 'old']);
+  put('today', 60); put('today2', 90);
+  await prune(dir, 100, day); // never what was used within the last day
+  assert.deepEqual(fs.readdirSync(dir).sort(), ['busy.tmp', 'today', 'today2']);
+});
+
+test('looking at a cached copy counts as using it', async (t) => {
+  const { Renders } = require('../src/renders');
+  const dir = tmp(t), out = path.join(dir, 'thumb');
+  fs.writeFileSync(out, 'x');
+  fs.utimesSync(out, 1000, 1000);
+  await new Renders(async () => { throw new Error('not needed'); }, () => out).get({ file: out }, 'thumb');
+  assert.ok(Date.now() - fs.statSync(out).mtimeMs < 60000);
+});

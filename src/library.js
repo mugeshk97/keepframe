@@ -90,6 +90,8 @@ class Library {
     this.analysis = new Map(readJson(this.analysisFile, []));
     this.history = [];
     this.scanId = 0;
+    this.saveEvery = 15000; // milliseconds between saves during a scan
+    this.indexChanged = false;
     this.root = null;
   }
 
@@ -129,6 +131,7 @@ class Library {
     let batch = [];
     let done = 0;
     let last = Date.now();
+    let saved = last;
     const flush = () => {
       onBatch({ photos: batch, done, total: files.length });
       batch = [];
@@ -149,6 +152,11 @@ class Library {
           batch.push(this.view(photo));
         }
         if (Date.now() - last > 700) flush();
+        if (Date.now() - saved >= this.saveEvery) {
+          // So that closing the app during a long first scan does not start it over.
+          try { this.saveIndexIfChanged(); } catch { /* tried again at the end */ }
+          saved = Date.now();
+        }
       }
     };
     await Promise.all(Array.from({ length: 16 }, lane));
@@ -161,9 +169,15 @@ class Library {
       if (file.startsWith(prefix) && !found.has(file)) { this.index.delete(file); this.analysis.delete(file); }
     }
     this.adoptMarks();
-    writeJson(this.indexFile, { version: INDEX_VERSION, entries: [...this.index] });
+    this.saveIndex();
     return { total: this.photos.size, skipped };
   }
+
+  saveIndex() {
+    writeJson(this.indexFile, { version: INDEX_VERSION, entries: [...this.index] });
+    this.indexChanged = false;
+  }
+  saveIndexIfChanged() { if (this.indexChanged) this.saveIndex(); }
 
   async load(file) {
     const stat = await fs.stat(file);
@@ -174,7 +188,7 @@ class Library {
       let failed = false;
       try { tags = await this.readTags(file); } catch { failed = true; } // still listed, dated by name or mtime
       entry = { key, ...summarize(tags, file, stat) };
-      if (!failed) this.index.set(file, entry);
+      if (!failed) { this.index.set(file, entry); this.indexChanged = true; }
     }
     return { id: idOf(file), file, size: stat.size, mtime: stat.mtimeMs, ...entry };
   }
@@ -358,6 +372,7 @@ class Library {
   /** Also notes each photo's new key on its move, as some drives round the modified date. */
   follow(moves) {
     let { favorites, rejected } = this;
+    this.indexChanged ||= moves.length > 0;
     const still = [];
     const rename = (map, from, to, key) => {
       const entry = map.get(from);
