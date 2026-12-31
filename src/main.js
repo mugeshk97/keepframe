@@ -10,6 +10,7 @@ const { Pool } = require('./pool');
 const { kindOf, mimeOf } = require('./formats');
 const { moveAll } = require('./move');
 const { copyPhotos, movePhotos, trashPhotos } = require('./batch');
+const { Renders } = require('./renders');
 const { candidates } = require('./similar');
 const { serveFile } = require('./serve');
 const { VideoTool } = require('./video');
@@ -54,24 +55,7 @@ async function start() {
   if (arg) settings.folder = arg;
 
   // ---- images ----
-  const pending = new Map();
-  const failed = new Map(); // damaged files are not decoded again until the app restarts
-  async function rendered(photo, size) {
-    const out = path.join(size === 'thumb' ? thumbDir : fullDir, `${photo.id}-${photo.key}`);
-    if (fs.existsSync(out)) return out;
-    if (failed.has(out)) throw failed.get(out);
-    if (!pending.has(out)) {
-      pending.set(out, renderPhoto(photo, size, out)
-        .catch((err) => {
-          failed.set(out, err);
-          console.error(`Cannot display ${photo.file}: ${err.message}`);
-          throw err;
-        })
-        .finally(() => pending.delete(out)));
-    }
-    await pending.get(out);
-    return out;
-  }
+  const renders = new Renders(renderPhoto, (photo, size) => path.join(size === 'thumb' ? thumbDir : fullDir, `${photo.id}-${photo.key}`));
 
   async function renderPhoto(photo, size, out) {
     const kind = kindOf(photo.file);
@@ -128,7 +112,7 @@ async function start() {
       const kind = kindOf(photo.file);
       // sharp cannot read BMP, but Chromium can display it directly.
       const direct = kind === 'native' && (size === 'full' || photo.file.toLowerCase().endsWith('.bmp'));
-      const file = direct ? photo.file : await rendered(photo, size);
+      const file = direct ? photo.file : await renders.get(photo, size);
       const type = direct ? mimeOf(photo.file) : kind === 'heic' && size === 'full' ? 'image/jpeg' : 'image/webp';
       return new Response(await fsp.readFile(file), {
         headers: { 'content-type': type, 'cache-control': 'max-age=31536000, immutable' },
@@ -189,6 +173,7 @@ async function start() {
   ipcMain.handle('scan', async (_e, token) => {
     if (!settings.folder) return null;
     refuseWhileWorking();
+    renders.retry();
     return library.scan(settings.folder, (batch) => {
       if (!win.isDestroyed()) win.webContents.send('batch', { token, ...batch });
     });
@@ -267,7 +252,7 @@ async function start() {
     await inBackground(todo, () => scan === library.scanId && !win.isDestroyed(), async ({ id }) => {
       try {
         const photo = library.get(id);
-        const hash = await pool.run({ task: 'fingerprint', source: await rendered(photo, 'thumb') });
+        const hash = await pool.run({ task: 'fingerprint', source: await renders.get(photo, 'thumb') });
         if (!library.photos.has(id)) return;
         library.setHash(photo, hash);
         batch.push({ id, hash });

@@ -61,6 +61,8 @@ To move instead, press **Shift + M**. Moved favorites stay favorites, and Ctrl +
 
 Grid keys act on the whole selection when there is one. Rejecting only marks a photo; nothing moves until you trash it.
 
+A file that changed after the folder was read is not trashed; use **Rescan** and look at it again. **Rescan** also retries photos that could not be displayed.
+
 Originals are never edited. Delete uses the system trash after a confirmation. Favorites and rejects are saved immediately in the app's data folder (`~/.config/Photo Viewer` on Linux), by file path, size and modified date. Moving, renaming or editing a photo outside the app therefore clears its mark, and a different photo that later gets the same name starts undecided.
 
 Run the tests with `npm test`.

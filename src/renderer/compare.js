@@ -62,6 +62,10 @@ function paneFor(p) {
   img.src = url(p, 'thumb');
   const full = new Image();
   full.onload = () => { img.src = full.src; };
+  const note = el('p', 'note', NO_FULL);
+  note.hidden = true;
+  full.onerror = () => { note.hidden = false; };
+  img.onerror = () => { note.textContent = 'This photo could not be displayed.'; };
   full.src = url(p, 'full');
   const foot = el('div', 'foot');
   const act = (label, title, fn) => {
@@ -72,7 +76,7 @@ function paneFor(p) {
   };
   foot.append(el('span', 'name'), el('span', 'tags'), act('Reject', 'Reject (X)', compareReject), act('Keep best', 'Favorite this, reject the others (B)', compareBest));
   const view = el('div', 'view');
-  view.append(img);
+  view.append(img, note);
   view.addEventListener('wheel', (e) => { e.preventDefault(); zoomPanes(view, e, compare.zoom * Math.exp(-e.deltaY / 400)); }, { passive: false });
   view.ondblclick = (e) => actualPanes(view, e);
   view.onpointerdown = (e) => {

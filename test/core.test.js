@@ -434,3 +434,67 @@ test('filters by name, by whole days and by camera', () => {
   assert.deepEqual(names({ camera: '' }), ['scan']);
   assert.deepEqual(names({ text: 'img', camera: 'Apple iPhone 15', from: '2024-05-01' }), ['IMG_2']);
 });
+
+test('trashing leaves alone a file that was replaced since the folder was read', async (t) => {
+  const { trashPhotos } = require('../src/batch');
+  const dir = tmp(t);
+  for (const f of ['a.jpg', 'b.jpg', 'c.HEIC', 'c.MOV']) fs.writeFileSync(path.join(dir, f), f);
+  const lib = new Library(tmp(t), async (f) => ({ ContentIdentifier: path.basename(f).startsWith('c') ? 'C' : '' }));
+  const views = await scanAll(lib, dir);
+  lib.setMark(views.map((v) => v.id), 'rejected');
+  fs.writeFileSync(path.join(dir, 'a.jpg'), 'a different photo');
+  fs.writeFileSync(path.join(dir, 'c.MOV'), 'a different clip');
+  const trashItem = async (file) => fs.rmSync(file);
+  const result = await trashPhotos(lib, views.map((v) => lib.get(v.id)), { trashItem });
+  assert.deepEqual(fs.readdirSync(dir).sort(), ['a.jpg', 'c.HEIC', 'c.MOV']);
+  assert.equal(result.moved.length, 1);
+  assert.deepEqual(result.failed.map((f) => f.name).sort(), ['a.jpg', 'c.HEIC']);
+  assert.match(result.failed[0].error, /changed.*Rescan/);
+});
+
+test('a missing clip does not keep its photo from being trashed', async (t) => {
+  const { trashPhotos } = require('../src/batch');
+  const dir = tmp(t);
+  for (const f of ['c.HEIC', 'c.MOV']) fs.writeFileSync(path.join(dir, f), f);
+  const lib = new Library(tmp(t), async () => ({ ContentIdentifier: 'C' }));
+  const [v] = await scanAll(lib, dir);
+  fs.rmSync(path.join(dir, 'c.MOV'));
+  const result = await trashPhotos(lib, [lib.get(v.id)], { trashItem: async (file) => fs.rmSync(file) });
+  assert.deepEqual([result.moved, fs.readdirSync(dir)], [[v.id], []]);
+});
+
+test('a moved Live Photo can still be trashed when the drive rounds dates', async (t) => {
+  const { trashPhotos } = require('../src/batch');
+  const dir = tmp(t);
+  for (const f of ['c.HEIC', 'c.MOV']) fs.writeFileSync(path.join(dir, f), f);
+  const lib = new Library(tmp(t), async () => ({ ContentIdentifier: 'C' }));
+  const [v] = await scanAll(lib, dir);
+  const to = ['d.HEIC', 'd.MOV'].map((f) => path.join(dir, f));
+  ['c.HEIC', 'c.MOV'].forEach((f, i) => { fs.renameSync(path.join(dir, f), to[i]); fs.utimesSync(to[i], 1000, 1000); });
+  const [moved] = lib.relocate([{ id: v.id, file: to[0], liveFile: to[1] }]);
+  const result = await trashPhotos(lib, [lib.get(moved.id)], { trashItem: async (file) => fs.rmSync(file) });
+  assert.deepEqual([result.failed, fs.readdirSync(dir)], [[], []]);
+});
+
+test('display failures are remembered until a retry, but not for missing files', async (t) => {
+  const { Renders } = require('../src/renders');
+  const dir = tmp(t), file = path.join(dir, 'a.jpg'), out = path.join(dir, 'thumb');
+  let tries = 0, broken = true;
+  const renders = new Renders(async () => {
+    tries++;
+    if (broken) throw new Error('unreadable');
+    fs.writeFileSync(out, 'x');
+  }, () => out);
+  const photo = { file };
+  await assert.rejects(renders.get(photo, 'thumb')); // the file is missing: perhaps being moved
+  await assert.rejects(renders.get(photo, 'thumb'));
+  assert.equal(tries, 2);
+  fs.writeFileSync(file, 'x');
+  await assert.rejects(renders.get(photo, 'thumb'));
+  await assert.rejects(renders.get(photo, 'thumb'), /unreadable/);
+  assert.equal(tries, 3); // a damaged file is not decoded over and over
+  broken = false;
+  renders.retry();
+  assert.deepEqual(await Promise.all([renders.get(photo, 'thumb'), renders.get(photo, 'thumb')]), [out, out]);
+  assert.equal(tries, 4);
+});

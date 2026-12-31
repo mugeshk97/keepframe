@@ -506,6 +506,18 @@ function step(by) {
   show();
 }
 
+const NO_FULL = 'Full-size image could not be loaded. This is only a small preview, so it looks less sharp than the photo.';
+/** Say so when the photo, or all but its thumbnail, could not be displayed. */
+function showFailure() {
+  const only = viewer.failed && !$('video').dataset.id;
+  $('stage-note').hidden = !only || $('low').hidden;
+  $('stage-note').textContent = NO_FULL;
+  if (only && $('low').hidden) {
+    $('stage-msg').hidden = false;
+    $('stage-msg').textContent = 'This file could not be displayed. It may be damaged.';
+  }
+}
+
 function show() {
   const p = current();
   stopVideo(p.id);
@@ -513,11 +525,13 @@ function show() {
   const low = $('low'), full = $('full'), msg = $('stage-msg');
   low.hidden = false;
   low.src = url(p, 'thumb');
-  low.onerror = () => { low.hidden = true; };
+  viewer.failed = false;
+  low.onerror = () => { low.hidden = true; showFailure(); };
   full.hidden = true;
   msg.hidden = true;
   full.onload = () => { full.hidden = false; low.hidden = true; if (viewer.actual) placeActual(full.naturalWidth, full.naturalHeight); };
-  full.onerror = () => { msg.hidden = false; msg.textContent = low.hidden ? 'This file could not be displayed. It may be damaged.' : ''; };
+  full.onerror = () => { viewer.failed = true; showFailure(); };
+  showFailure();
   full.alt = p.name;
   if (p.video) full.removeAttribute('src'); else full.src = url(p, 'full');
   $('v-live').hidden = !p.live;
@@ -631,6 +645,7 @@ function playVideo(p) {
   };
 
   video.dataset.id = p.id;
+  showFailure(); // that is about the photo, not its clip
   video.onerror = () => {
     if (!alive() || !video.hasAttribute('src')) return;
     if (mode === 'original') convert();
@@ -684,7 +699,8 @@ function toggleLive() {
     $('stage-msg').hidden = true;
     const ready = $('full').complete && $('full').naturalWidth > 0;
     $('full').hidden = !ready;
-    $('low').hidden = ready;
+    $('low').hidden = ready || !$('low').naturalWidth;
+    showFailure();
     if (viewer.actual && ready) placeActual($('full').naturalWidth, $('full').naturalHeight);
     return;
   }

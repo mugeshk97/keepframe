@@ -64,6 +64,7 @@ async function trashPhotos(library, photos, { trashItem, stopped = () => false, 
     while (next < photos.length && !broken && !stopped()) {
       const photo = photos[next++];
       try {
+        await library.verify(photo);
         await trashItem(photo.file); // never deletes permanently
       } catch (err) {
         failed.push({ name: path.basename(photo.file), error: err.message });

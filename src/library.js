@@ -377,8 +377,10 @@ class Library {
       this.photos.delete(photo.id);
       const next = { ...photo, id: idOf(file), file, key };
       if (photo.live) {
-        rename(this.index, photo.live.file, liveFile);
-        next.live = { ...photo.live, id: idOf(liveFile), file: liveFile };
+        let liveKey = photo.live.key;
+        try { liveKey = keyOf(statSync(liveFile)); } catch { /* gone again already */ }
+        rename(this.index, photo.live.file, liveFile, liveKey);
+        next.live = { ...photo.live, id: idOf(liveFile), file: liveFile, key: liveKey };
       }
       if (this.shows(file)) {
         this.photos.set(next.id, next);
@@ -388,6 +390,16 @@ class Library {
     this.saveMarks(favorites, rejected);
     if (moves.length) this.saveAnalysisSoon();
     return still.map((p) => this.view(p));
+  }
+
+  /**
+   * Fail if a photo's file, or its clip, is no longer the one that was listed, so
+   * that a file which took its place is not trashed. A clip that is gone is fine.
+   */
+  async verify({ file, key, live }) {
+    const now = keyOf(await fs.stat(file));
+    const clip = live && await fs.stat(live.file).then(keyOf, () => live.key);
+    if (now !== key || (live && clip !== live.key)) throw new Error('it changed after the folder was read. Use Rescan and look at it again');
   }
 
   /** Forget photos after they were moved to the trash. */
