@@ -110,7 +110,8 @@ dialog h2 { font-size:17px; } #confirm-name { color:var(--dim); margin:8px 0 18p
 #event-dialog { width:420px; } #event-dialog form { display:grid; gap:12px; margin-top:14px; } #event-dialog label { display:grid; gap:4px; }
 #event-dialog input { background:#26292d; border:1px solid var(--line); border-radius:6px; padding:7px 9px; } #event-dialog p { color:var(--dim); font-size:13px; overflow-wrap:anywhere; }
 #event-dialog form div { display:flex; gap:8px; align-items:center; } #event-dialog form div :first-child { margin-right:auto; } #event-dialog .primary { margin:0; }
-#confirm form { display:flex; justify-content:flex-end; gap:8px; }
+#picks-dialog p { margin-top:10px; color:var(--dim); } #picks-dialog .primary { margin:0; } #picks-dialog form { margin-top:18px; }
+#picks-dialog form, #confirm form { display:flex; justify-content:flex-end; gap:8px; }
 #about { flex:none; color:var(--dim); }
 #about-dialog { width:360px; text-align:center; } #about-dialog > svg { width:56px; height:56px; margin-bottom:8px; } #about-dialog p { margin-top:8px; color:var(--dim); } #about-dialog .primary { margin:16px 0 0; }
 #toast { position:fixed; left:50%; bottom:24px; transform:translateX(-50%); background:#34383d; padding:10px 16px; border-radius:8px; max-width:80vw; box-shadow:0 6px 24px #0008; }

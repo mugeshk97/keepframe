@@ -249,9 +249,11 @@ function cellFor(p) {
   const check = el('span', 'check');
   check.append(icon('check'));
   b.append(img, check);
-  if (p.video || p.live) {
+  if (p.video || p.live || p.raw) {
     const badge = el('span', p.video ? 'badge film' : 'badge');
-    badge.append(icon(p.video ? 'play' : 'live'), p.video ? fmtLength(p.duration) : 'Live');
+    if (p.video) badge.append(icon('play'), fmtLength(p.duration));
+    if (p.live) badge.append(icon('live'), 'Live');
+    if (p.raw) badge.append(p.live ? ' + RAW' : 'RAW');
     b.append(badge);
   }
   b.onfocus = () => {
@@ -348,6 +350,7 @@ function renderStatus() {
   if (!s && filtering()) text = `${countOf(state.shown)} found`;
   $('status').textContent = state.folder ? text : '';
   $('rescan').hidden = !state.folder;
+  $('save-picks').hidden = !state.photos.size || Boolean(s);
   const n = state.selection.size;
   $('grid').classList.toggle('selecting', n > 0);
   $('selection').hidden = n === 0;
@@ -869,7 +872,7 @@ function renderKey(p, d) {
     row('Software', d.software);
   }
   if (p.width) row('Dimensions', `${p.width} × ${p.height}`, p.video ? null : `${(p.width * p.height / 1e6).toFixed(1)} megapixels`);
-  row('File', p.name, `${p.ext}, ${fmtSize(p.size)}`);
+  row('File', p.name, p.raw ? `With ${p.raw}, ${fmtSize(p.size)} together` : `${p.ext}, ${fmtSize(p.size)}`);
   row('Folder', p.folder);
   $('key').replaceChildren(...rows.map(([name, value, note]) => {
     const div = el('div'), dd = el('dd', '', value);
@@ -1016,10 +1019,12 @@ function confirmTrash(photos) {
   const one = photos.length === 1;
   const favorites = photos.filter((p) => p.favorite).length;
   const live = photos.filter((p) => p.live).length;
+  const raw = photos.filter((p) => p.raw).length;
   $('confirm-title').textContent = one ? `Move this ${photos[0].video ? 'video' : 'photo'} to the trash?` : `Move ${countOf(photos)} to the trash?`;
   $('confirm-name').textContent = one ? `${photos[0].name}${favorites ? ' is a favorite.' : ''}`
     : favorites ? `${favorites.toLocaleString()} of them ${favorites === 1 ? 'is a favorite' : 'are favorites'}.` : 'You can restore them from the system trash.';
   if (live) $('confirm-name').append(el('br'), one ? 'Its Live Photo clip goes with it.' : `Includes ${plural(live, 'Live Photo clip')}.`);
+  if (raw) $('confirm-name').append(el('br'), one ? 'Its RAW file goes with it.' : `Includes the RAW ${raw === 1 ? 'file' : 'files'} of ${plural(raw)}.`);
   dialog.returnValue = 'no';
   dialog.showModal();
   return new Promise((resolve) => {
@@ -1107,6 +1112,25 @@ async function moveToFolder(photos) {
   toast(parts.join('. '));
   if (moved.size) leaveView(moved);
 }
+
+/** Write every mark of the open event, whatever is filtered, for other apps to read. */
+async function savePicks() {
+  if (waitForFiles()) return;
+  const all = [...state.photos.values()];
+  const favorites = all.filter((p) => p.favorite).length, rejected = all.filter((p) => p.rejected).length;
+  const dialog = $('picks-dialog');
+  $('picks-count').textContent = `This event has ${plural(favorites, 'favorite')} and ${rejected.toLocaleString()} rejected.`;
+  dialog.returnValue = 'no';
+  dialog.showModal();
+  await new Promise((resolve) => { dialog.addEventListener('close', resolve, { once: true }); });
+  if (dialog.returnValue !== 'yes' || waitForFiles()) return;
+  state.busy = true;
+  fileVerb = 'Saving picks,';
+  let result;
+  try { result = await api.savePicks(); } catch (err) { toast(`The picks were not saved: ${message(err)}`); return; } finally { state.busy = false; }
+  const [first] = result.failed;
+  toast(`Picks saved for ${plural(result.saved)}.${first ? ` ${plural(result.failed.length, 'photo')} could not be, including ${first.name}: ${first.error}` : ''}`);
+}
 let fileVerb = 'Moving';
 api.onFileProgress(({ done, total }) => { if (state.busy && total > 1) toast(`${fileVerb} ${done.toLocaleString()} of ${total.toLocaleString()}…`); });
 
@@ -1136,6 +1160,7 @@ $('f-to').onchange = (e) => setFilter({ to: e.target.value });
 $('f-camera').onchange = (e) => setFilter({ camera: e.target.value ? e.target.value.slice(1) : null });
 $('f-clear').onclick = () => { clearTimeout(typing); clearFilter(); setFilter({}); $('f-text').focus(); };
 $('rescan').onclick = scan;
+$('save-picks').onclick = savePicks;
 $('close').onclick = closeViewer;
 $('prev').onclick = () => step(-1);
 $('next').onclick = () => step(1);

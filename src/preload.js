@@ -21,6 +21,7 @@ contextBridge.exposeInMainWorld('api', {
   onConvertProgress: (fn) => { ipcRenderer.on('convert-progress', (_e, p) => fn(p)); },
   move: (ids) => ipcRenderer.invoke('move', ids),
   copy: (ids) => ipcRenderer.invoke('copy', ids),
+  savePicks: () => ipcRenderer.invoke('save-picks'),
   onFileProgress: (fn) => { ipcRenderer.on('file-progress', (_e, p) => fn(p)); },
   version: () => ipcRenderer.invoke('version'),
   openProject: () => ipcRenderer.invoke('open-project'),

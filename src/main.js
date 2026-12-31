@@ -9,7 +9,7 @@ const { Library } = require('./library');
 const { Pool } = require('./pool');
 const { kindOf, mimeOf } = require('./formats');
 const { moveAll } = require('./move');
-const { copyPhotos, movePhotos, trashPhotos } = require('./batch');
+const { copyPhotos, movePhotos, trashPhotos, savePicks } = require('./batch');
 const { prune } = require('./cache');
 const { Renders } = require('./renders');
 const { candidates } = require('./similar');
@@ -335,6 +335,13 @@ async function start() {
   }
   ipcMain.handle('copy', (_e, ids) => toFolder(ids, 'Copy', 'copyFolder', copyPhotos));
   ipcMain.handle('move', (_e, ids) => toFolder(ids, 'Move', 'moveFolder', movePhotos));
+
+  // Writes .xmp files beside the photos of the open event, only when asked to.
+  ipcMain.handle('save-picks', () => exclusive(() => savePicks(library, [...library.photos.values()], {
+    read: (file) => exif.readRaw(file, { readArgs: ['-G1', '-n'] }),
+    write: (file, tags) => exif.write(file, tags, { writeArgs: ['-overwrite_original', '-n'] }),
+    stopped, onProgress: (progress) => send('file-progress', progress),
+  })));
 
   ipcMain.handle('version', () => version);
   // The addresses are fixed here, so the window can never choose what is opened.

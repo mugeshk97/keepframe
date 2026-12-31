@@ -1,6 +1,8 @@
 'use strict';
+const fs = require('fs/promises');
 const path = require('path');
 const { copyTogether, moveTogether } = require('./move');
+const { filesOf, sidecarsOf, pickChanges, pickFiles } = require('./sidecar');
 
 // Each photo is recorded as soon as its file has moved, so a rescan, an error or
 // closing the app part-way never loses the marks or undo of what is already done.
@@ -17,13 +19,13 @@ async function movePhotos(library, photos, folder, { stopped = () => false, onPr
     if (path.dirname(photo.file) === path.resolve(folder)) { already++; continue; }
     let targets;
     try {
-      targets = await moveTogether([photo.file, photo.live?.file].filter(Boolean), folder);
+      targets = await moveTogether([...filesOf(photo), ...(await sidecarsOf(photo)).own], folder);
     } catch (err) {
       failed.push({ name: path.basename(photo.file), error: err.message });
     }
     if (targets) {
       moved.push(photo.id);
-      added.push(...library.relocate([{ photo, file: targets[0], liveFile: targets[1] }], step));
+      added.push(...library.relocate([{ photo, files: targets.slice(0, filesOf(photo).length) }], step));
       await onMoved?.(photo);
     }
     await onProgress?.({ done: i + 1, total: photos.length });
@@ -40,7 +42,8 @@ async function copyPhotos(library, photos, folder, { stopped = () => false, onPr
   for (const [i, photo] of photos.entries()) {
     if (stopped()) break;
     try {
-      const targets = await copyTogether([photo.file, photo.live?.file].filter(Boolean), folder);
+      const { own, shared } = await sidecarsOf(photo);
+      const targets = await copyTogether(filesOf(photo), folder, [...own, ...shared]);
       if (targets) {
         copied.push(photo.id);
         added.push(...await library.add(targets));
@@ -68,13 +71,22 @@ async function trashPhotos(library, photos, { trashItem, stopped = () => false, 
         await trashItem(photo.file); // never deletes permanently
       } catch (err) {
         failed.push({ name: path.basename(photo.file), error: err.message });
-        continue; // keep a Live Photo's clip while its photo is still here
+        continue; // keep its other files while the photo is still here
       }
       moved.push(photo.id);
       try { library.forget([photo], step); } catch (err) { broken ??= err; }
-      if (photo.live) {
-        try { await trashItem(photo.live.file); } catch (err) {
-          failed.push({ name: path.basename(photo.live.file), error: err.message });
+      let all = true;
+      for (const file of filesOf(photo).slice(1)) {
+        try { await trashItem(file); } catch (err) {
+          all = false;
+          failed.push({ name: path.basename(file), error: err.message });
+        }
+      }
+      // Edits stay if a file they may belong to does.
+      const { own } = all ? await sidecarsOf(photo).catch(() => ({ own: [] })) : { own: [] };
+      for (const file of own) {
+        try { await trashItem(file); } catch (err) {
+          if (await fs.stat(file).then(() => true, () => false)) failed.push({ name: path.basename(file), error: err.message });
         }
       }
       await onMoved?.(photo);
@@ -85,4 +97,42 @@ async function trashPhotos(library, photos, { trashItem, stopped = () => false, 
   return { moved, failed };
 }
 
-module.exports = { copyPhotos, movePhotos, trashPhotos };
+/**
+ * Write the marks into .xmp files beside the photos, for other apps to read. Photos
+ * without a mark only lose what an earlier call wrote. The photos are not touched.
+ * @param read async (file) => the sidecar's tags as { 'XMP-xmp:Rating': 5, ... }
+ * @param write async (file, tags) adds to or creates a sidecar; null removes a tag
+ */
+async function savePicks(library, photos, { read, write, stopped = () => false, onProgress }) {
+  const listed = new Map();
+  const namesIn = async (dir) => {
+    if (!listed.has(dir)) listed.set(dir, await fs.readdir(dir));
+    return listed.get(dir);
+  };
+  const failed = [];
+  let saved = 0; // photos whose mark is now in their sidecars
+  for (const [i, photo] of photos.entries()) {
+    if (stopped()) break;
+    const mark = library.markOn(photo);
+    try {
+      if (mark) await library.verify(photo);
+      const names = await namesIn(path.dirname(photo.file));
+      for (const part of [photo.file, photo.raw?.file].filter(Boolean)) {
+        for (const file of pickFiles(part, names)) {
+          const exists = names.includes(path.basename(file));
+          if (!exists && !mark) continue;
+          const changes = pickChanges(exists ? await read(file) : {}, mark);
+          if (changes) await write(file, changes);
+          if (!exists) names.push(path.basename(file));
+        }
+      }
+      if (mark) saved++;
+    } catch (err) {
+      failed.push({ name: path.basename(photo.file), error: err.message });
+    }
+    await onProgress?.({ done: i + 1, total: photos.length });
+  }
+  return { saved, failed };
+}
+
+module.exports = { copyPhotos, movePhotos, trashPhotos, savePicks };

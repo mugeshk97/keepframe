@@ -21,7 +21,7 @@
     return (p) => {
       if (p.time < start || p.time >= end || (camera !== null && p.camera !== camera)) return false;
       if (!words.length) return true;
-      const name = plain(p.name);
+      const name = plain(`${p.name} ${p.raw || ''}`);
       return words.every((w) => name.includes(w));
     };
   }

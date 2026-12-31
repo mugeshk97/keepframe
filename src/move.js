@@ -3,6 +3,7 @@ const fs = require('fs/promises');
 const { createReadStream } = require('fs');
 const crypto = require('crypto');
 const path = require('path');
+const { renamed } = require('./sidecar');
 
 const exists = (file) => fs.lstat(file).then(() => true, () => false);
 
@@ -42,15 +43,19 @@ async function moveFile(from, to) {
   }
 }
 
-/** The names files would get in a folder, numbered from the second try on. */
-const targetsIn = (folder, files, n) => files.map((f) => {
-  const { name, ext } = path.parse(f);
-  return path.join(folder, `${name}${n ? ` (${n})` : ''}${ext}`);
-});
+/**
+ * The names files of one photo would get in a folder, numbered from the second try
+ * on. The number goes where all of them still match: "a (1).CR2", "a (1).CR2.xmp".
+ */
+function targetsIn(folder, files, n) {
+  const { name, ext } = path.parse(files[0]);
+  const main = path.join(folder, `${name}${n ? ` (${n})` : ''}${ext}`);
+  return files.map((f) => renamed(f, files[0], main));
+}
 
 /**
- * Move files that belong together (a photo and its Live Photo clip) into a
- * folder. All move or none do, and they keep matching names.
+ * Move files that belong together (a photo, its Live Photo clip, RAW and sidecars)
+ * into a folder. All move or none do, and they keep matching names.
  */
 async function moveTogether(files, folder) {
   let targets;
@@ -75,20 +80,24 @@ async function sameContent(a, b) {
 /**
  * Copy files that belong together into a folder, all or none, with matching names.
  * Resolves null if the folder already has them, so copying again adds no duplicates.
+ * @param sidecars copied along. Those already there are left as they are, since they
+ *   may have been edited there; otherwise the new paths of `files` are returned.
  */
-async function copyTogether(files, folder) {
+async function copyTogether(files, folder, sidecars = []) {
   let targets;
   for (let n = 0; ; n++) {
-    targets = targetsIn(folder, files, n);
+    targets = targetsIn(folder, [...files, ...sidecars], n);
     const taken = await Promise.all(targets.map(exists));
     if (!taken.includes(true)) break;
-    if (taken.includes(false)) continue;
+    if (taken.slice(0, files.length).includes(false)) continue;
     const same = await Promise.all(files.map((f, i) => sameContent(f, targets[i])));
-    if (!same.includes(false)) return null;
+    if (same.includes(false)) continue;
+    for (const [i, file] of sidecars.entries()) if (!taken[files.length + i]) await copyFile(file, targets[files.length + i]);
+    return null;
   }
   const done = [];
   try {
-    for (const [i, file] of files.entries()) {
+    for (const [i, file] of [...files, ...sidecars].entries()) {
       await copyFile(file, targets[i]);
       done.push(targets[i]);
     }
@@ -96,7 +105,7 @@ async function copyTogether(files, folder) {
     for (const file of done) await fs.rm(file, { force: true });
     throw err;
   }
-  return targets;
+  return targets.slice(0, files.length);
 }
 
 /** Move each file to its exact target. If one fails, the others are put back. */

@@ -187,7 +187,7 @@ test('marks follow moved photos, inside or outside the opened folder', async (t)
   const targets = [path.join(dir, 'best', 'a.jpg'), path.join(out, 'b.jpg')];
   fs.renameSync(path.join(dir, 'a.jpg'), targets[0]);
   fs.renameSync(path.join(dir, 'b.jpg'), targets[1]);
-  const still = lib.relocate([{ id: a.id, file: targets[0] }, { id: b.id, file: targets[1] }]);
+  const still = lib.relocate([{ id: a.id, files: [targets[0]] }, { id: b.id, files: [targets[1]] }]);
   assert.deepEqual(still.map((p) => [p.name, p.favorite]), [['a.jpg', true]]);
   assert.deepEqual((await scan(dir)).photos.map((p) => [p.name, p.favorite]), [['a.jpg', true]]);
   assert.deepEqual((await scan(out)).photos.map((p) => [p.name, p.favorite]), [['b.jpg', true]]);
@@ -223,7 +223,7 @@ test('undo puts moved photos back under their exact names, then undoes the earli
   fs.writeFileSync(path.join(out, 'a.jpg'), 'other');
   lib.setMark([p['a.jpg']], 'favorite');
   const [file] = await moveTogether([path.join(dir, 'a.jpg')], out);
-  assert.deepEqual(lib.relocate([{ id: p['a.jpg'], file }]), []);
+  assert.deepEqual(lib.relocate([{ id: p['a.jpg'], files: [file] }]), []);
   const undone = await lib.undo(moveAll);
   assert.deepEqual(undone.restored.map((v) => [v.id, v.favorite]), [[p['a.jpg'], true]]);
   assert.deepEqual([fs.readdirSync(dir).sort(), fs.readdirSync(out)], [['a.jpg', 'b.jpg'], ['a.jpg']]);
@@ -234,7 +234,7 @@ test('undoing a move never overwrites a file that took the old name', async (t) 
   const { moveAll, moveTogether } = require('../src/move');
   const { dir, lib, photos: p } = await library(t, ['a.jpg']);
   const [file] = await moveTogether([path.join(dir, 'a.jpg')], tmp(t));
-  lib.relocate([{ id: p['a.jpg'], file }]);
+  lib.relocate([{ id: p['a.jpg'], files: [file] }]);
   fs.writeFileSync(path.join(dir, 'a.jpg'), 'newcomer');
   const undone = await lib.undo(moveAll);
   assert.deepEqual([undone.restored.length, undone.failed.length], [0, 1]);
@@ -325,7 +325,7 @@ test('marks and undo survive a move that changes the modified date', async (t) =
   lib.setMark([p['a.jpg']], 'favorite');
   fs.renameSync(path.join(dir, 'a.jpg'), file);
   fs.utimesSync(file, 1000, 1000); // as a drive with coarser times would
-  lib.relocate([{ id: p['a.jpg'], file }]);
+  lib.relocate([{ id: p['a.jpg'], files: [file] }]);
   assert.equal((await scanAll(new Library(data, async () => ({})), out))[0].favorite, true);
   assert.equal((await lib.undo(moveAll)).restored[0].favorite, true);
   assert.equal((await lib.undo(moveAll)).changed[0].favorite, false);
@@ -471,7 +471,7 @@ test('a moved Live Photo can still be trashed when the drive rounds dates', asyn
   const [v] = await scanAll(lib, dir);
   const to = ['d.HEIC', 'd.MOV'].map((f) => path.join(dir, f));
   ['c.HEIC', 'c.MOV'].forEach((f, i) => { fs.renameSync(path.join(dir, f), to[i]); fs.utimesSync(to[i], 1000, 1000); });
-  const [moved] = lib.relocate([{ id: v.id, file: to[0], liveFile: to[1] }]);
+  const [moved] = lib.relocate([{ id: v.id, files: to }]);
   const result = await trashPhotos(lib, [lib.get(moved.id)], { trashItem: async (file) => fs.rmSync(file) });
   assert.deepEqual([result.failed, fs.readdirSync(dir)], [[], []]);
 });
@@ -603,4 +603,154 @@ test('events and marks saved under the old name stay in use', (t) => {
   assert.equal(dataFolder(base), path.join(base, 'Keepframe'));
   fs.writeFileSync(path.join(old, 'favorites.json'), '[]');
   assert.equal(dataFolder(base), old);
+});
+
+// ---------- RAW + JPEG pairs and sidecars ----------
+const SHOT = '2024:05:01 10:11:12';
+/** A library of files whose capture dates are given, or SHOT. */
+async function shots(t, names, dates = {}, data = tmp(t), dir = tmp(t)) {
+  for (const f of names) if (!fs.existsSync(path.join(dir, f))) fs.writeFileSync(path.join(dir, f), f);
+  const lib = new Library(data, async (f) => {
+    const date = dates[path.basename(f)];
+    return { DateTimeOriginal: date === undefined ? SHOT : date, ContentIdentifier: /^live/.test(path.basename(f)) ? 'L' : '' };
+  });
+  const views = (await scanAll(lib, dir)).sort((a, b) => a.name.localeCompare(b.name));
+  return { dir, data, lib, views, reopen: () => shots(t, [], dates, data, dir) };
+}
+const list = (dir) => fs.readdirSync(dir).sort();
+const rm = { trashItem: async (file) => fs.rmSync(file) };
+
+test('a RAW and the JPEG or HEIC saved with it are one photo', async (t) => {
+  const { lib, views } = await shots(t, ['a.CR2', 'a.JPG', 'b.dng', 'b.heic', 'c.CR2', 'd.CR2', 'd.png', 'live.DNG', 'live.HEIC', 'live.MOV']);
+  assert.deepEqual(views.map((v) => [v.name, v.raw, v.live]), [
+    ['a.JPG', 'a.CR2', false], ['b.heic', 'b.dng', false], ['c.CR2', '', false], ['d.CR2', '', false], ['d.png', '', false], ['live.HEIC', 'live.DNG', true]]);
+  assert.equal(views[0].size, 10);
+  assert.equal(lib.progress().total, 6);
+});
+
+test('a RAW and a JPEG that only share a name stay apart', async (t) => {
+  const { views } = await shots(t, ['a.CR2', 'a.JPG', 'b.CR2', 'b.JPG', 'c.CR2', 'c.DNG', 'c.JPG', 'd.CR2', 'd.JPG'],
+    { 'a.JPG': '2024:05:01 10:12:12', 'b.JPG': null, 'd.JPG': '2024:05:01 10:11:13' });
+  assert.deepEqual(views.map((v) => v.name), ['a.CR2', 'a.JPG', 'b.CR2', 'b.JPG', 'c.CR2', 'c.DNG', 'c.JPG', 'd.JPG']);
+});
+
+test('a JPEG rejected on its own never takes its RAW to the trash', async (t) => {
+  const { lib, dir, data, reopen } = await shots(t, ['a.JPG', 'b.JPG', 'c.JPG', 'd.JPG']);
+  const id = (l, n) => [...l.photos.values()].find((p) => p.file.endsWith(n)).id;
+  lib.setMark([id(lib, 'a.JPG'), id(lib, 'b.JPG'), id(lib, 'd.JPG')], 'rejected');
+  lib.setMark([id(lib, 'c.JPG')], 'favorite');
+  const early = (await reopen()).lib;
+  early.setMark([id(early, 'd.JPG')], null);
+  for (const f of ['a.CR2', 'b.CR2', 'c.CR2', 'd.CR2']) fs.writeFileSync(path.join(dir, f), f);
+  // b's RAW was rejected as well, as in versions that listed both
+  const stat = fs.statSync(path.join(dir, 'b.CR2'));
+  const file = path.join(data, 'rejected.json');
+  fs.writeFileSync(file, JSON.stringify([...JSON.parse(fs.readFileSync(file)), [path.join(dir, 'b.CR2'), `${Math.round(stat.mtimeMs)}-${stat.size}`]]));
+  assert.deepEqual((await reopen()).views.map((v) => [v.rejected, v.favorite]), [[false, false], [true, false], [false, true], [false, false]]);
+  // Nor may undo reject a RAW that was not there when its JPEG was rejected.
+  await scanAll(early, dir);
+  await early.undo(); // of clearing it, above
+  assert.equal(early.markOf(path.join(dir, 'd.JPG')), null);
+});
+
+test('a mark, a move and its undo keep a pair and its sidecars together', async (t) => {
+  const { movePhotos } = require('../src/batch');
+  const { moveAll } = require('../src/move');
+  const names = ['a.AAE', 'a.CR2', 'a.CR2.xmp', 'a.JPG', 'a.JPG.xmp', 'a.xmp', 'ab.JPG', 'ab.xmp'];
+  const { lib, dir, data, views: [a] } = await shots(t, names);
+  const out = tmp(t);
+  fs.writeFileSync(path.join(out, 'a.xmp'), 'of another photo');
+  lib.setMark([a.id], 'rejected');
+  const result = await movePhotos(lib, [lib.get(a.id)], out);
+  assert.deepEqual([result.failed, result.moved.length], [[], 1]);
+  assert.deepEqual(list(out), ['a (1).AAE', 'a (1).CR2', 'a (1).CR2.xmp', 'a (1).JPG', 'a (1).JPG.xmp', 'a (1).xmp', 'a.xmp']);
+  assert.deepEqual(list(dir), ['ab.JPG', 'ab.xmp']);
+  assert.deepEqual((await shots(t, [], {}, data, out)).views.map((v) => [v.raw, v.rejected]), [['a (1).CR2', true]]);
+  fs.writeFileSync(path.join(out, 'a (1).JPG.xmp'), 'edited since');
+  const undone = await lib.undo(moveAll);
+  assert.deepEqual([undone.failed, undone.restored.map((v) => [v.raw, v.rejected])], [[], [['a.CR2', true]]]);
+  assert.deepEqual([list(dir), list(out)], [names, ['a.xmp']]);
+  assert.equal(fs.readFileSync(path.join(dir, 'a.JPG.xmp'), 'utf8'), 'edited since');
+  assert.equal((await lib.undo(moveAll)).changed[0].rejected, false);
+});
+
+test('trashing takes the RAW and sidecars along, but nothing another photo may need', async (t) => {
+  const { trashPhotos } = require('../src/batch');
+  const { lib, dir, views } = await shots(t, ['a.CR2', 'a.JPG', 'a.JPG.xmp', 'a.xmp', 'b.JPG', 'b.JPG.xmp', 'b.png', 'b.AAE', 'b.xmp', 'c.CR2', 'c.JPG', 'c.xmp'], { 'c.JPG': null });
+  const trash = (...names) => trashPhotos(lib, views.filter((v) => names.includes(v.name)).map((v) => lib.get(v.id)), rm);
+  assert.deepEqual((await trash('a.JPG', 'b.JPG', 'c.JPG')).failed, []);
+  assert.deepEqual(list(dir), ['b.AAE', 'b.png', 'b.xmp', 'c.CR2', 'c.xmp']);
+  await trash('b.png', 'c.CR2');
+  assert.deepEqual(list(dir), []);
+});
+
+test('a pair is not trashed if its RAW was replaced, and edits stay with a RAW that could not be', async (t) => {
+  const { trashPhotos } = require('../src/batch');
+  const { lib, dir, views } = await shots(t, ['a.CR2', 'a.JPG', 'b.CR2', 'b.JPG', 'b.xmp']);
+  fs.writeFileSync(path.join(dir, 'a.CR2'), 'another photo');
+  const result = await trashPhotos(lib, views.map((v) => lib.get(v.id)), {
+    trashItem: async (file) => { if (file.endsWith('b.CR2')) throw new Error('in use'); fs.rmSync(file); },
+  });
+  assert.deepEqual(result.failed.map((f) => f.name).sort(), ['a.JPG', 'b.CR2']);
+  assert.deepEqual(list(dir), ['a.CR2', 'a.JPG', 'b.CR2', 'b.xmp']);
+});
+
+test('copies a pair with its sidecars, and changed sidecars cause no second copy', async (t) => {
+  const { copyPhotos } = require('../src/batch');
+  const { lib, dir, views } = await shots(t, ['a.CR2', 'a.JPG', 'a.xmp']);
+  const out = tmp(t);
+  const copy = () => copyPhotos(lib, views.map((v) => lib.get(v.id)), out);
+  assert.equal((await copy()).copied.length, 1);
+  assert.deepEqual(list(out), ['a.CR2', 'a.JPG', 'a.xmp']);
+  fs.writeFileSync(path.join(out, 'a.xmp'), 'edited in the copy');
+  fs.writeFileSync(path.join(dir, 'a.JPG.xmp'), 'new');
+  const again = await copy();
+  assert.deepEqual([again.already, again.failed], [1, []]);
+  assert.deepEqual(list(out), ['a.CR2', 'a.JPG', 'a.JPG.xmp', 'a.xmp']);
+  assert.equal(fs.readFileSync(path.join(out, 'a.xmp'), 'utf8'), 'edited in the copy');
+});
+
+test('picks for a DNG never use the name Lightroom would read instead of its own edits', () => {
+  const { pickFiles } = require('../src/sidecar');
+  const names = (file, ...there) => pickFiles(`/x/${file}`, [file, ...there]).map((f) => path.basename(f));
+  assert.deepEqual(names('a.DNG', 'a.xmp'), ['a.DNG.xmp']);
+  assert.deepEqual(names('a.NEF'), ['a.xmp']);
+  assert.deepEqual(names('a.NEF', 'a.XMP', 'a.NEF.xmp'), ['a.XMP', 'a.NEF.xmp']);
+  assert.deepEqual(names('a.NEF', 'a.CR2'), ['a.NEF.xmp']);
+});
+
+test('saves picks where other apps look, keeping what those apps wrote', async (t) => {
+  const { savePicks } = require('../src/batch');
+  const { ExifTool } = require('exiftool-vendored');
+  const exif = new ExifTool({ maxProcs: 1 });
+  t.after(() => exif.end());
+  const { lib, dir, views } = await shots(t, ['a.CR2', 'a.JPG', 'b.JPG', 'c.CR2', 'd.CR2', 'e.JPG', 'f.CR2']);
+  const ids = Object.fromEntries(views.map((v) => [v.name[0], v.id]));
+  const xmp = (attributes) => `<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description rdf:about="" xmlns:xmp="http://ns.adobe.com/xap/1.0/" xmlns:darktable="http://darktable.sf.net/" ${attributes}/></rdf:RDF></x:xmpmeta>`;
+  fs.writeFileSync(path.join(dir, 'c.xmp'), xmp('xmp:Rating="3"'));
+  fs.writeFileSync(path.join(dir, 'd.CR2.xmp'), xmp('xmp:Rating="0" darktable:history_end="4"'));
+  fs.writeFileSync(path.join(dir, 'e.JPG.xmp'), xmp('xmp:Rating="4"'));
+  fs.writeFileSync(path.join(dir, 'f.xmp'), 'not xmp');
+  const before = fs.readFileSync(path.join(dir, 'e.JPG.xmp'), 'utf8');
+  const read = (file) => exif.readRaw(file, { readArgs: ['-G1', '-n'] });
+  const save = () => savePicks(lib, [...lib.photos.values()], { read, write: (f, tags) => exif.write(f, tags, { writeArgs: ['-overwrite_original', '-n'] }) });
+  const pick = async (name) => { const x = await read(path.join(dir, name)); return ['XMP-xmp:Rating', 'XMP-xmpDM:Pick', 'XMP-digiKam:PickLabel'].map((k) => x[k] ?? null); };
+  lib.setMark([ids.a, ids.c, ids.f], 'favorite');
+  lib.setMark([ids.b, ids.d], 'rejected');
+  const first = await save();
+  assert.equal(first.saved, 4);
+  assert.deepEqual(first.failed.map((f) => f.name), ['f.CR2']);
+  assert.equal(fs.readFileSync(path.join(dir, 'f.xmp'), 'utf8'), 'not xmp');
+  assert.deepEqual(list(dir).filter((n) => n.endsWith('.xmp')), ['a.JPG.xmp', 'a.xmp', 'b.JPG.xmp', 'c.xmp', 'd.CR2.xmp', 'd.xmp', 'e.JPG.xmp', 'f.xmp']);
+  assert.deepEqual([await pick('a.xmp'), await pick('a.JPG.xmp')], [[5, 1, 3], [5, 1, 3]]);
+  assert.deepEqual([await pick('b.JPG.xmp'), await pick('d.xmp'), await pick('d.CR2.xmp')], [[-1, -1, 1], [-1, -1, 1], [-1, -1, 1]]);
+  assert.deepEqual(await pick('c.xmp'), [3, 1, 3]); // its own stars stay
+  assert.equal((await read(path.join(dir, 'd.CR2.xmp')))['XMP-darktable:History_end'], 4);
+  assert.equal(fs.readFileSync(path.join(dir, 'e.JPG.xmp'), 'utf8'), before);
+  // Changing one's mind replaces only what was written here.
+  lib.setMark([ids.a], 'rejected');
+  lib.setMark([ids.b, ids.c], null);
+  await save();
+  assert.deepEqual([await pick('a.xmp'), await pick('b.JPG.xmp'), await pick('c.xmp')], [[-1, -1, 1], [null, null, null], [3, null, null]]);
+  assert.deepEqual(['a.CR2', 'a.JPG'].map((f) => fs.readFileSync(path.join(dir, f), 'utf8')), ['a.CR2', 'a.JPG']);
 });

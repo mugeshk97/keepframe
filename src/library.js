@@ -3,7 +3,8 @@ const fs = require('fs/promises');
 const { statSync } = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { kindOf } = require('./formats');
+const { kindOf, mimeOf } = require('./formats');
+const { filesOf, renamed, sidecarsOf } = require('./sidecar');
 const { resolveDate } = require('./dates');
 const { readJson, writeJson } = require('./store');
 
@@ -41,7 +42,7 @@ function seconds(value) {
   return Number.isFinite(total) ? total : 0;
 }
 
-/** Group files that could be the two halves of a Live Photo: same folder, same name. */
+/** Group files that could be one photo: same folder, same name. */
 function groupByStem(files) {
   const groups = new Map();
   for (const file of files) {
@@ -63,10 +64,32 @@ function pairLive(items) {
   return items.filter((p) => !attached.has(p));
 }
 
-/** Whether a mark was given to this very photo, not to another that had its path. */
+/**
+ * Attach a RAW file to the JPEG or HEIC the camera saved with it. The name alone is
+ * not enough, as cameras reuse names, and trashing the photo trashes both files.
+ */
+function pairRaw(items) {
+  const raws = items.filter((p) => kindOf(p.file) === 'raw');
+  const stills = items.filter((p) => kindOf(p.file) === 'heic' || mimeOf(p.file) === 'image/jpeg');
+  if (raws.length !== 1 || stills.length !== 1) return items;
+  const [raw] = raws;
+  const [still] = stills;
+  if (raw.dateSource.startsWith('file') || still.dateSource.startsWith('file') || Math.abs(raw.time - still.time) > 2000) return items;
+  still.live ??= raw.live;
+  delete raw.live;
+  still.raw = raw;
+  return items.filter((p) => p !== raw);
+}
+
+/** The files of a photo that carry its mark. */
+const marked = (p) => (p.raw ? [p, p.raw] : [p]);
+/** Whether two records are the same photo, with the same content. */
+const same = (a, b) => Boolean(a && b) && a.file === b.file && a.key === b.key && a.raw?.file === b.raw?.file && a.raw?.key === b.raw?.key;
+
+/** Whether a mark was given to this very file, not to another that had its path. */
 function holds(marks, { file, key }) {
-  const marked = marks.get(file);
-  return marked === null || marked === key;
+  const given = marks.get(file);
+  return given === null || given === key;
 }
 
 class Library {
@@ -147,7 +170,7 @@ class Library {
           done++;
         }
         if (!current()) return;
-        for (const photo of pairLive(items)) {
+        for (const photo of pairRaw(pairLive(items))) {
           this.photos.set(photo.id, photo);
           batch.push(this.view(photo));
         }
@@ -206,19 +229,21 @@ class Library {
     for (const file of files) {
       try { items.push(await this.load(file)); } catch { /* gone again; a rescan will tell */ }
     }
-    const photos = pairLive(items);
+    const photos = pairRaw(pairLive(items));
     for (const p of photos) this.photos.set(p.id, p);
     return photos.map((p) => this.view(p));
   }
 
   /** What the window receives for each photo. */
   view(p) {
+    const mark = this.markOn(p);
     return {
       id: p.id, key: p.key, name: path.basename(p.file), folder: path.dirname(p.file),
-      ext: path.extname(p.file).slice(1).toUpperCase(), size: p.size, time: p.time,
+      ext: path.extname(p.file).slice(1).toUpperCase(), size: p.size + (p.raw?.size || 0), time: p.time,
       dateSource: p.dateSource, width: p.width, height: p.height, camera: p.camera,
       video: kindOf(p.file) === 'video', duration: p.duration, live: Boolean(p.live),
-      favorite: holds(this.favorites, p), rejected: holds(this.rejected, p), burst: p.burst,
+      raw: p.raw ? path.basename(p.raw.file) : '',
+      favorite: mark === 'favorite', rejected: mark === 'rejected', burst: p.burst,
       hash: this.hashOf(p),
     };
   }
@@ -257,21 +282,30 @@ class Library {
 
   markOf(file) {
     const photo = this.photos.get(idOf(file));
-    if (!photo) return null;
-    return holds(this.favorites, photo) ? 'favorite' : holds(this.rejected, photo) ? 'rejected' : null;
+    return photo ? this.markOn(photo) : null;
+  }
+
+  /**
+   * A photo's mark. With a RAW file, both files must have been rejected: one that was
+   * rejected alone, or before the other was there, must not take the other with it.
+   */
+  markOn(photo) {
+    const files = marked(photo);
+    if (files.some((f) => holds(this.favorites, f))) return 'favorite';
+    return files.every((f) => holds(this.rejected, f)) ? 'rejected' : null;
   }
 
   /** How many of the listed photos are still undecided. */
   progress() {
     let left = 0;
-    for (const p of this.photos.values()) if (!holds(this.favorites, p) && !holds(this.rejected, p)) left++;
+    for (const p of this.photos.values()) if (!this.markOn(p)) left++;
     return { left, total: this.photos.size };
   }
 
   /** Tie marks saved by earlier versions to the photos they were found on. */
   adoptMarks() {
     const adopt = (marks) => {
-      const found = [...this.photos.values()].filter((p) => marks.get(p.file) === null);
+      const found = [...this.photos.values()].flatMap(marked).filter((p) => marks.get(p.file) === null);
       return found.length ? new Map([...marks, ...found.map((p) => [p.file, p.key])]) : marks;
     };
     this.saveMarks(adopt(this.favorites), adopt(this.rejected));
@@ -284,10 +318,9 @@ class Library {
   setMarks(changes) {
     const next = changes.map(([id, mark]) => {
       if (![null, 'favorite', 'rejected'].includes(mark)) throw new Error('Unknown mark');
-      const { file, key } = this.get(id);
-      return [file, mark, key];
+      return [this.get(id), mark];
     });
-    const before = next.map(([file, , key]) => [file, this.markOf(file), key]);
+    const before = next.map(([photo]) => ({ photo, mark: this.markOn(photo) }));
     this.applyMarks(next);
     this.remember({ type: 'mark', before });
   }
@@ -296,11 +329,13 @@ class Library {
   applyMarks(list) {
     const favorites = new Map(this.favorites);
     const rejected = new Map(this.rejected);
-    for (const [file, mark, key] of list) {
-      favorites.delete(file);
-      rejected.delete(file);
-      if (mark === 'favorite') favorites.set(file, key);
-      if (mark === 'rejected') rejected.set(file, key);
+    for (const [photo, mark] of list) {
+      for (const { file, key } of marked(photo)) {
+        favorites.delete(file);
+        rejected.delete(file);
+        if (mark === 'favorite') favorites.set(file, key);
+        if (mark === 'rejected') rejected.set(file, key);
+      }
     }
     this.saveMarks(favorites, rejected);
   }
@@ -315,36 +350,36 @@ class Library {
     const entry = this.history.pop();
     if (!entry || entry.type === 'trash') return entry ? { type: 'trash' } : null;
     if (entry.type === 'mark') {
-      const still = entry.before.filter(([file, , key]) => this.photos.get(idOf(file))?.key === key);
-      try { this.applyMarks(still); } catch (err) { this.history.push(entry); throw err; }
-      return { type: 'mark', changed: still.map(([file]) => this.view(this.photos.get(idOf(file)))) };
+      const still = entry.before.filter(({ photo }) => same(this.photos.get(photo.id), photo));
+      try { this.applyMarks(still.map(({ photo, mark }) => [photo, mark])); } catch (err) { this.history.push(entry); throw err; }
+      return { type: 'mark', changed: still.map(({ photo }) => this.view(this.photos.get(photo.id))) };
     }
     const removed = [];
     const restored = [];
     const failed = [];
-    for (const { photo, file, liveFile, key } of entry.moves) {
+    for (const { photo, now } of entry.moves) {
       if (stopped()) break;
       try {
-        await moveAll([file, liveFile].filter(Boolean), [photo.file, photo.live?.file].filter(Boolean));
+        const { own } = await sidecarsOf(now);
+        await moveAll([...filesOf(now), ...own], [...filesOf(photo), ...own.map((f) => renamed(f, now.file, photo.file))]);
       } catch (err) {
-        failed.push({ name: path.basename(file), error: err.code === 'EEXIST' ? 'another file now has its old name' : err.message });
+        failed.push({ name: path.basename(now.file), error: err.code === 'EEXIST' ? 'another file now has its old name' : err.message });
         continue;
       }
-      const moved = { ...photo, id: idOf(file), file, key, live: photo.live && { ...photo.live, file: liveFile } };
-      const back = { photo: moved, file: photo.file, liveFile: photo.live?.file };
-      removed.push(moved.id);
+      const back = { photo: now, files: filesOf(photo) };
+      removed.push(now.id);
       restored.push(...this.follow([back])); // at once, so stopping here loses nothing
-      this.rekey(photo.file, photo.key, back.key);
+      this.replace(photo, back.now);
     }
     return { type: 'move', removed, restored, failed };
   }
 
   /** Keep older undo steps valid when moving a photo changed its key. */
-  rekey(file, from, to) {
-    if (from === to) return;
+  replace(from, to) {
+    if (same(from, to)) return;
     for (const entry of this.history) {
-      for (const b of entry.before || []) if (b[0] === file && b[2] === from) b[2] = to;
-      for (const m of entry.moves || []) if (m.file === file && m.key === from) m.key = to;
+      for (const b of entry.before || []) if (same(b.photo, from)) b.photo = to;
+      for (const m of entry.moves || []) if (same(m.now, from)) m.now = to;
     }
   }
 
@@ -359,7 +394,7 @@ class Library {
   /**
    * Follow photos to their new location, keeping their marks. Returns the ones
    * that are still inside the opened folder, as the window should now show them.
-   * @param moves [{ id or photo, file, liveFile }]
+   * @param moves [{ id or photo, files }] with the new paths in the order of filesOf
    * @param step the undo step to add to, when a larger move is recorded bit by bit
    */
   relocate(moves, step = { type: 'move', moves: [] }) {
@@ -369,7 +404,7 @@ class Library {
     return this.follow(full);
   }
 
-  /** Also notes each photo's new key on its move, as some drives round the modified date. */
+  /** Also notes on each move what its photo became, as some drives round the modified date. */
   follow(moves) {
     let { favorites, rejected } = this;
     this.indexChanged ||= moves.length > 0;
@@ -387,24 +422,28 @@ class Library {
       if (holds(marks, photo)) next.set(file, key);
       return next;
     };
+    const newKey = (file, key) => { try { return keyOf(statSync(file)); } catch { return key; } }; // gone again already
     for (const move of moves) {
-      const { photo, file, liveFile } = move;
-      let { key } = photo;
-      try { key = keyOf(statSync(file)); } catch { /* gone again already */ }
-      move.key = key;
-      favorites = carry(favorites, photo, file, key);
-      rejected = carry(rejected, photo, file, key);
-      rename(this.index, photo.file, file, key);
-      rename(this.analysis, photo.file, file, key);
-      this.photos.delete(photo.id);
-      const next = { ...photo, id: idOf(file), file, key };
-      if (photo.live) {
-        let liveKey = photo.live.key;
-        try { liveKey = keyOf(statSync(liveFile)); } catch { /* gone again already */ }
-        rename(this.index, photo.live.file, liveFile, liveKey);
-        next.live = { ...photo.live, id: idOf(liveFile), file: liveFile, key: liveKey };
+      const { photo } = move;
+      const files = new Map(filesOf(photo).map((from, i) => [from, move.files[i]]));
+      const moved = (part) => {
+        const file = files.get(part.file);
+        const key = newKey(file, part.key);
+        rename(this.index, part.file, file, key);
+        return { ...part, id: idOf(file), file, key };
+      };
+      const next = moved(photo);
+      if (photo.live) next.live = moved(photo.live);
+      if (photo.raw) next.raw = moved(photo.raw);
+      const after = marked(next);
+      for (const [i, part] of marked(photo).entries()) {
+        favorites = carry(favorites, part, after[i].file, after[i].key);
+        rejected = carry(rejected, part, after[i].file, after[i].key);
+        rename(this.analysis, part.file, after[i].file, after[i].key);
       }
-      if (this.shows(file)) {
+      this.photos.delete(photo.id);
+      move.now = next;
+      if (this.shows(next.file)) {
         this.photos.set(next.id, next);
         still.push(next);
       }
@@ -415,13 +454,13 @@ class Library {
   }
 
   /**
-   * Fail if a photo's file, or its clip, is no longer the one that was listed, so
-   * that a file which took its place is not trashed. A clip that is gone is fine.
+   * Fail if a photo's file, clip or RAW is no longer the one that was listed, so that
+   * a file which took its place is not trashed. A clip or RAW that is gone is fine.
    */
-  async verify({ file, key, live }) {
-    const now = keyOf(await fs.stat(file));
-    const clip = live && await fs.stat(live.file).then(keyOf, () => live.key);
-    if (now !== key || (live && clip !== live.key)) throw new Error('it changed after the folder was read. Use Rescan and look at it again');
+  async verify({ file, key, live, raw }) {
+    let changed = keyOf(await fs.stat(file)) !== key;
+    for (const part of [live, raw].filter(Boolean)) changed ||= await fs.stat(part.file).then(keyOf, () => part.key) !== part.key;
+    if (changed) throw new Error('it changed after the folder was read. Use Rescan and look at it again');
   }
 
   /** Forget photos after they were moved to the trash. */
@@ -433,14 +472,15 @@ class Library {
     if (photos.length && !this.history.includes(step)) this.remember(step);
     const without = (marks) => {
       const next = new Map(marks);
-      for (const { file } of photos) next.delete(file);
+      for (const { file } of photos.flatMap(marked)) next.delete(file);
       return next.size === marks.size ? marks : next;
     };
-    for (const { id, file, live } of photos) {
+    for (const { id, file, live, raw } of photos) {
       this.photos.delete(id);
       this.index.delete(file);
       this.analysis.delete(file);
       if (live) this.index.delete(live.file);
+      if (raw) { this.index.delete(raw.file); this.analysis.delete(raw.file); }
     }
     this.saveMarks(without(this.favorites), without(this.rejected));
   }

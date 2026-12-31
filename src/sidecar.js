@@ -1,0 +1,93 @@
+'use strict';
+const fs = require('fs/promises');
+const path = require('path');
+const { kindOf } = require('./formats');
+
+// Small files that other apps keep beside a photo: .xmp (Lightroom, darktable,
+// digiKam) and .AAE (iPhone edits). They are named after the photo without its
+// extension (IMG_1.xmp) or with it (IMG_1.CR2.xmp).
+
+const SIDECAR = /\.(xmp|aae)$/i;
+const stemOf = (file) => path.basename(file, path.extname(file));
+
+/** A photo's files, always in this order: the one shown, its Live Photo clip, its RAW. */
+const filesOf = (photo) => [photo.file, photo.live?.file, photo.raw?.file].filter(Boolean);
+
+/** What a file named after one photo is called once that photo has another path. */
+const renamed = (file, from, to) => path.join(path.dirname(to), stemOf(to) + path.basename(file).slice(stemOf(from).length));
+
+/**
+ * The sidecars beside a photo, looked up when needed as other apps add them at any
+ * time. `own` belong to this photo alone. `shared` would fit another photo of the
+ * same name too, such as an unrelated IMG_1.PNG, so they must stay while it does.
+ */
+async function sidecarsOf(photo) {
+  const dir = path.dirname(photo.file);
+  const stem = stemOf(photo.file);
+  const mine = new Set(filesOf(photo).map((f) => path.basename(f)));
+  const names = (await fs.readdir(dir)).filter((n) => n.startsWith(stem));
+  const others = names.filter((n) => !mine.has(n) && kindOf(n) && stemOf(n) === stem);
+  const rawIn = (list) => list.some((n) => kindOf(n) === 'raw');
+  const own = [];
+  const shared = [];
+  for (const name of names) {
+    if (!SIDECAR.test(name)) continue;
+    const of = stemOf(name);
+    if (mine.has(of)) own.push(path.join(dir, name));
+    if (of !== stem) continue;
+    const xmp = name.toLowerCase().endsWith('.xmp');
+    // Lightroom writes IMG_1.xmp for the RAW file of that name, not for the others.
+    if (xmp && rawIn(others) && !rawIn([...mine])) continue;
+    const alone = !others.length || (xmp && rawIn([...mine]) && !rawIn(others));
+    (alone ? own : shared).push(path.join(dir, name));
+  }
+  return { own, shared };
+}
+
+const RATING = 'XMP-xmp:Rating';
+const PICK = 'XMP-xmpDM:Pick'; // Lightroom's flag: 1 picked, -1 rejected
+const LABEL = 'XMP-digiKam:PickLabel'; // 3 accepted, 1 rejected
+const FAVORITE = { rating: 5, pick: 1, label: 3 };
+const REJECTED = { rating: -1, pick: -1, label: 1 };
+
+/**
+ * The tags to change in a sidecar so that it says what the mark says, or null if it
+ * already does. Stars given in another app stay. A photo without a mark loses only
+ * what was written here before.
+ * @param tags what the sidecar holds now
+ */
+function pickChanges(tags, mark) {
+  const number = (tag) => (tags[tag] == null || tags[tag] === '' ? null : Number(tags[tag]));
+  const now = { rating: number(RATING), pick: number(PICK), label: number(LABEL) };
+  const written = [FAVORITE, REJECTED].find((m) => now.pick === m.pick && now.label === m.label);
+  let next;
+  if (mark) {
+    next = { ...(mark === 'favorite' ? FAVORITE : REJECTED) };
+    const stars = now.rating > 0 && !(written && now.rating === written.rating);
+    if (stars) next.rating = now.rating;
+  } else {
+    if (!written) return null;
+    next = { rating: now.rating === written.rating ? null : now.rating, pick: null, label: null };
+  }
+  const changes = {};
+  for (const [key, tag] of [['rating', RATING], ['pick', PICK], ['label', LABEL]]) if (next[key] !== now[key]) changes[tag] = next[key];
+  return Object.keys(changes).length ? changes : null;
+}
+
+/**
+ * Where a file's mark is written, given the names in its folder. RAW files use the
+ * name Lightroom looks for. Other formats use the full name, which cannot be mistaken
+ * for another file's. So do DNG files: Lightroom keeps its edits inside them, and
+ * users report that a newer IMG_1.xmp makes it drop those.
+ */
+function pickFiles(file, names) {
+  const base = path.basename(file);
+  const stem = stemOf(file);
+  const find = (name) => names.find((n) => n.toLowerCase() === `${name}.xmp`.toLowerCase() && n.startsWith(name));
+  const full = find(base);
+  const oneRaw = kindOf(file) === 'raw' && !/\.dng$/i.test(file) && names.filter((n) => stemOf(n) === stem && kindOf(n) === 'raw').length === 1;
+  const wanted = oneRaw ? [find(stem) || `${stem}.xmp`, full] : [full || `${base}.xmp`];
+  return wanted.filter(Boolean).map((n) => path.join(path.dirname(file), n));
+}
+
+module.exports = { filesOf, renamed, sidecarsOf, pickChanges, pickFiles };

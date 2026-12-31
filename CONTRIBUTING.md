@@ -19,6 +19,7 @@ Plain JavaScript with no build step.
 - `src/main.js`: the window, and every command it can ask for
 - `src/library.js`: reading a folder, marks and undo
 - `src/batch.js`, `src/move.js`: copying, moving and trashing files
+- `src/sidecar.js`: `.xmp` and `.AAE` files, and what is written for other apps
 - `src/events.js`: the events list
 - `src/render.js`, `src/heic.js`, `src/video.js`: pictures and videos
 - `src/renderer/`: what you see

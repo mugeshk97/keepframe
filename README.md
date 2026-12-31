@@ -9,6 +9,7 @@
 - **Opens iPhone photos:** HEIC, Live Photos and HEVC videos, as well as JPEG, RAW and more
 - **One list for all your events,** wherever their folders are, showing how many photos are left to decide
 - **Finds similar shots** and compares up to four at once with linked zoom
+- **Works with your editor:** RAW and JPEG count as one photo, and your picks can be saved for Lightroom, darktable and digiKam
 - **Private:** no account and no uploads. Everything stays on your computer
 - **Careful:** originals are never edited, copies never overwrite anything, and deleting uses the system trash
 
@@ -48,6 +49,10 @@ On Ubuntu 24.04 and later, Electron's sandbox helper must belong to root. Run th
 **Videos:** played directly when possible. Others, such as iPhone HEVC, play from a temporary copy that is made while you watch and kept in the app's cache (HDR shown as SDR; 4K and HDR at 720p; above 35 fps at 30 fps). Originals are untouched. The next video is prepared in the background. This uses the `ffmpeg` installed on your system.
 
 **Live Photos:** a photo and clip carrying the same Apple identifier appear as one photo. Trashing the photo also trashes its clip.
+
+**RAW + JPEG:** a RAW file and the JPEG or HEIC the camera saved with it appear as one photo, marked **RAW**. Marks, copies, moves and the trash apply to both files. They are paired when they are in the same folder, have the same name, and both hold a capture date no more than two seconds apart; otherwise they stay separate. A JPEG you rejected before its RAW file was paired with it becomes undecided, so the RAW is never trashed by surprise.
+
+**Edit files:** `.xmp` files (Lightroom, darktable, digiKam) and `.AAE` files (iPhone edits) go along when their photo is copied, moved or trashed. If another photo of the same name could need one too, it stays until that photo goes. Copying again adds edit files that are missing in the folder but never replaces one that is there.
 
 **Dates:** the capture date in the photo, then a date in the file name, then the file's modified date. The details panel says when a fallback was used.
 
@@ -94,6 +99,12 @@ Undo lasts until the app is closed or another event is opened. It cannot bring b
 To collect your picks, open **Favorites**, choose **Select all**, then **Copy to folder…**. The originals stay where they are, with their marks. Different files with the same name are kept side by side as `name (1)`, files the folder already has are not copied again, and Live Photo clips go with their photo. Copies start without a mark. Undo does not remove copies.
 
 To move instead, press **Shift + M**. Moved favorites stay favorites, and Ctrl + Z moves them back.
+
+**Use your picks in another app:** **Save picks…** writes a small `.xmp` file beside every marked photo of the event. Favorites get 5 stars and a pick flag, and rejected photos a rating of -1 and a reject flag. Stars you gave in another app are kept, and so is everything else in an `.xmp` file that is already there. Nothing is written until you ask, so save again after changing marks; photos you cleared lose what was saved before.
+
+- **Lightroom Classic** shows picks for RAW photos other than DNG. It expects those of JPEG, HEIC and DNG inside the photo, which Keepframe never changes. Import the photos after saving your picks, or use **Metadata > Read Metadata from File** for those already there. Flags need version 13.2 or later.
+- **darktable** reads them when photos are imported.
+- **digiKam** must be set to read sidecar files. For RAW photos, also turn on the option for file names compatible with commercial programs.
 
 **Search and filters:** the bar above the photos narrows every view by words in the file name, by first and last day, and by camera. The counts on the left, **Select all** and the open photo's previous and next follow it.
 

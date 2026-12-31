@@ -61,6 +61,7 @@
     <header id="toolbar">
       <p id="status" role="status"></p>
       <button id="select-all" class="text" title="Select all (Ctrl+A)">Select all</button>
+      <button id="save-picks" class="text" title="Write .xmp files that other photo apps can read" hidden>Save picks…</button>
       <button id="rescan" class="text">Rescan</button>
       <label>Sort by
         <select id="sort">
@@ -131,6 +132,13 @@
   <h2 id="confirm-title"></h2>
   <p id="confirm-name"></p>
   <form method="dialog"><button value="no" class="text">Cancel</button><button value="yes" class="danger">Move to trash</button></form>
+</dialog>
+<dialog id="picks-dialog" aria-labelledby="picks-title">
+  <h2 id="picks-title">Save picks for other apps?</h2>
+  <p id="picks-count"></p>
+  <p>This puts a small .xmp file beside each of them. Favorites get 5 stars and a pick flag, unless they already have stars. Rejected photos are flagged as rejected.</p>
+  <p>In Lightroom this works for RAW photos other than DNG. Your photos are not changed. If you change your mind about a photo later, save again.</p>
+  <form method="dialog"><button value="no" class="text">Cancel</button><button value="yes" class="primary">Save picks</button></form>
 </dialog>
 <dialog id="event-dialog" aria-labelledby="event-title">
   <h2 id="event-title">Edit event</h2>
