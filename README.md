@@ -2,6 +2,16 @@
 
 A desktop timeline for folders of photos, one per event, including iPhone HEIC.
 
+## Install (Ubuntu, Debian)
+
+    npm install
+    npm run dist
+    sudo apt install ./dist/photo-viewer_1.1.0_amd64.deb
+
+Then open **Photo Viewer** from the applications menu. To update, close the app, raise `version` in `package.json` and repeat the last two steps with the new file name. To uninstall, run `sudo apt remove photo-viewer`; the events list and marks are kept. The installed app and `npm start` share the same events and marks.
+
+## Run from source
+
     npm install
     npm start                      # add folders in the app
     npm start -- /path/to/photos   # or add and open one directly
