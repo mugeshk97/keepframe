@@ -1,4 +1,6 @@
-# Photo Viewer
+<img src="build/icon.svg" width="96" alt="">
+
+# Keepframe
 
 A desktop timeline for folders of photos, one per event, including iPhone HEIC.
 
@@ -6,9 +8,9 @@ A desktop timeline for folders of photos, one per event, including iPhone HEIC.
 
     npm install
     npm run dist
-    sudo apt install ./dist/photo-viewer_1.1.0_amd64.deb
+    sudo apt install ./dist/keepframe_1.2.0_amd64.deb
 
-Then open **Photo Viewer** from the applications menu. To update, close the app, raise `version` in `package.json` and repeat the last two steps with the new file name. To uninstall, run `sudo apt remove photo-viewer`; the events list and marks are kept. The installed app and `npm start` share the same events and marks.
+This replaces the app's earlier version, Photo Viewer, if it is installed. Then open **Keepframe** from the applications menu. To update, close the app, raise `version` in `package.json` and repeat the last two steps with the new file name. To uninstall, run `sudo apt remove keepframe`; the events list and marks are kept. The installed app and `npm start` share the same events and marks.
 
 ## Run from source
 
@@ -79,8 +81,10 @@ Grid keys act on the whole selection when there is one. Rejecting only marks a p
 
 A file that changed after the folder was read is not trashed; use **Rescan** and look at it again. **Rescan** also retries photos that could not be displayed.
 
-Originals are never edited. Delete uses the system trash after a confirmation. Favorites and rejects are saved immediately in the app's data folder (`~/.config/Photo Viewer` on Linux), by file path, size and modified date. Moving, renaming or editing a photo outside the app therefore clears its mark, and a different photo that later gets the same name starts undecided.
+Originals are never edited. Delete uses the system trash after a confirmation. Favorites and rejects are saved immediately in the app's data folder (on Linux `~/.config/Keepframe`, or `~/.config/Photo Viewer` if you used the app under its earlier name), by file path, size and modified date. Moving, renaming or editing a photo outside the app therefore clears its mark, and a different photo that later gets the same name starts undecided.
 
 What a scan has read is saved every 15 seconds, so closing the app during a long first scan does not start it over. Thumbnails are limited to about 2 GB and full-size copies and converted videos to about 3 GB; those unused for longest go first.
 
 Run the tests with `npm test`.
+
+The icon and logo are in `build/`: `icon.svg`, `icon-small.svg` for 16 and 24 pixels, and `logo-on-dark.svg` and `logo-on-light.svg`. The letters are drawn from Ubuntu Sans.

@@ -594,3 +594,13 @@ test('looking at a cached copy counts as using it', async (t) => {
   await new Renders(async () => { throw new Error('not needed'); }, () => out).get({ file: out }, 'thumb');
   assert.ok(Date.now() - fs.statSync(out).mtimeMs < 60000);
 });
+
+test('events and marks saved under the old name stay in use', (t) => {
+  const { dataFolder } = require('../src/datadir');
+  const base = tmp(t), old = path.join(base, 'Photo Viewer');
+  assert.equal(dataFolder(base), path.join(base, 'Keepframe'));
+  fs.mkdirSync(old); // an empty folder is nothing to keep
+  assert.equal(dataFolder(base), path.join(base, 'Keepframe'));
+  fs.writeFileSync(path.join(old, 'favorites.json'), '[]');
+  assert.equal(dataFolder(base), old);
+});

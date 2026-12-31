@@ -1,8 +1,8 @@
 {
-  "name": "photo-viewer",
-  "productName": "Photo Viewer",
-  "version": "1.1.0",
-  "description": "Simple desktop timeline photo viewer with HEIC support",
+  "name": "keepframe",
+  "productName": "Keepframe",
+  "version": "1.2.0",
+  "description": "Go through the photos of an event and keep the best, including iPhone HEIC",
   "main": "src/main.js",
   "scripts": {
     "start": "electron .",
@@ -25,7 +25,7 @@
     "electron-builder": "^26.18.0"
   },
   "build": {
-    "appId": "local.photo-viewer",
+    "appId": "local.keepframe",
     "npmRebuild": false,
     "files": [
       "src/**/*",
@@ -34,13 +34,17 @@
     ],
     "asar": false,
     "linux": {
-      "icon": "build/icon.png",
+      "icon": "build/icons",
       "category": "Graphics",
       "synopsis": "Sort and pick photos, one event at a time",
-      "maintainer": "Photo Viewer <photo-viewer@localhost>"
+      "maintainer": "Keepframe <keepframe@localhost>"
     },
     "deb": {
-      "artifactName": "photo-viewer_${version}_${arch}.deb"
+      "artifactName": "keepframe_${version}_${arch}.deb",
+      "fpm": [
+        "--replaces=photo-viewer",
+        "--conflicts=photo-viewer"
+      ]
     }
   }
 }

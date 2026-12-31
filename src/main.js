@@ -13,6 +13,7 @@ const { copyPhotos, movePhotos, trashPhotos } = require('./batch');
 const { prune } = require('./cache');
 const { Renders } = require('./renders');
 const { candidates } = require('./similar');
+const { dataFolder } = require('./datadir');
 const { Events, isConnected } = require('./events');
 const { serveFile } = require('./serve');
 const { VideoTool } = require('./video');
@@ -24,6 +25,9 @@ const THUMB_CACHE_BYTES = 2e9; // some 70,000 photos
 protocol.registerSchemesAsPrivileged([
   { scheme: 'photo', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } },
 ]);
+
+// Before anything reads it. A folder given with --user-data-dir is left as it is.
+if (!app.commandLine.hasSwitch('user-data-dir')) app.setPath('userData', dataFolder(app.getPath('appData')));
 
 if (!app.requestSingleInstanceLock()) app.quit();
 else app.whenReady().then(start);
@@ -132,7 +136,8 @@ async function start() {
   Menu.setApplicationMenu(null);
   const win = new BrowserWindow({
     width: 1320, height: 860, minWidth: 720, minHeight: 480,
-    backgroundColor: '#161719', title: 'Photo Viewer', show: false,
+    backgroundColor: '#161719', title: 'Keepframe', show: false,
+    icon: path.join(__dirname, 'renderer', 'icon.png'),
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },
   });
   win.once('ready-to-show', () => win.show());

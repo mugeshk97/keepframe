@@ -376,6 +376,7 @@ function renderStatus() {
         rejected: ['No rejected photos', 'Open a photo and press X to reject it and move on.', false],
       }[state.view]
         : ['No photos or videos in this folder', 'Neither this folder nor its subfolders contain supported files.', false];
+  $('welcome').toggleAttribute('hidden', Boolean(state.folder));
   empty.querySelector('h1').textContent = title;
   empty.querySelector('p').textContent = body;
   const act = empty.querySelector('button');
