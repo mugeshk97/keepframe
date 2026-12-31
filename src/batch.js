@@ -2,7 +2,7 @@
 const fs = require('fs/promises');
 const path = require('path');
 const { copyTogether, moveTogether } = require('./move');
-const { filesOf, sidecarsOf, pickChanges, pickFiles } = require('./sidecar');
+const { filesOf, sidecarsOf, pickChanges, pickFiles, isDarktables, stemOf } = require('./sidecar');
 
 // Each photo is recorded as soon as its file has moved, so a rescan, an error or
 // closing the app part-way never loses the marks or undo of what is already done.
@@ -98,41 +98,63 @@ async function trashPhotos(library, photos, { trashItem, stopped = () => false, 
 }
 
 /**
- * Write the marks into .xmp files beside the photos, for other apps to read. Photos
- * without a mark only lose what an earlier call wrote. The photos are not touched.
+ * Write the marks into .xmp files beside the photos, for other apps to read. The
+ * photos are not touched. Photos without a mark only lose what was written for them
+ * before: a copy, or a photo whose mark was lost, keeps the picks in its sidecar.
  * @param read async (file) => the sidecar's tags as { 'XMP-xmp:Rating': 5, ... }
  * @param write async (file, tags) adds to or creates a sidecar; null removes a tag
  */
 async function savePicks(library, photos, { read, write, stopped = () => false, onProgress }) {
-  const listed = new Map();
+  const listed = new Map(); // folder -> names in it, and whether each is a plain file
   const namesIn = async (dir) => {
-    if (!listed.has(dir)) listed.set(dir, await fs.readdir(dir));
+    if (!listed.has(dir)) listed.set(dir, new Map((await fs.readdir(dir, { withFileTypes: true })).map((e) => [e.name, e.isFile()])));
     return listed.get(dir);
   };
-  const failed = [];
-  let saved = 0; // photos whose mark is now in their sidecars
-  for (const [i, photo] of photos.entries()) {
-    if (stopped()) break;
-    const mark = library.markOn(photo);
-    try {
-      if (mark) await library.verify(photo);
-      const names = await namesIn(path.dirname(photo.file));
-      for (const part of [photo.file, photo.raw?.file].filter(Boolean)) {
-        for (const file of pickFiles(part, names)) {
-          const exists = names.includes(path.basename(file));
-          if (!exists && !mark) continue;
-          const changes = pickChanges(exists ? await read(file) : {}, mark);
-          if (changes) await write(file, changes);
-          if (!exists) names.push(path.basename(file));
-        }
-      }
-      if (mark) saved++;
-    } catch (err) {
-      failed.push({ name: path.basename(photo.file), error: err.message });
+  /** Resolves false if darktable's own files kept a mark from being written. */
+  async function save(part, mark) {
+    const before = library.savedPick(part);
+    if (!mark && !before) return true;
+    const names = await namesIn(path.dirname(part.file));
+    const stem = stemOf(part.file);
+    const wrote = { ...before };
+    let written = false;
+    for (const file of pickFiles(part.file, [...names.keys()])) {
+      const name = path.basename(file);
+      if (!mark && !names.has(name)) continue;
+      if (names.get(name) === false) throw new Error(`${name} is a link or a folder`);
+      const tags = names.has(name) ? await read(file) : {};
+      if (isDarktables(tags)) continue;
+      const which = name.slice(stem.length); // stays the same when the photo is renamed
+      const next = pickChanges(tags, mark, before?.[which], name.length === stem.length + 4);
+      if (Object.keys(next.changes).length) await write(file, next.changes);
+      names.set(name, true);
+      written = true;
+      if (mark) wrote[which] = next.wrote; else delete wrote[which];
+      library.setSavedPick(part, wrote);
     }
-    await onProgress?.({ done: i + 1, total: photos.length });
+    return written || !mark;
   }
-  return { saved, failed };
+  const failed = [];
+  let saved = 0;
+  let left = 0;
+  try {
+    for (const [i, photo] of photos.entries()) {
+      if (stopped()) break;
+      const mark = library.markOn(photo);
+      try {
+        if (mark) await library.verify(photo);
+        const done = [await save(photo, mark)];
+        if (photo.raw) done.push(await save(photo.raw, mark));
+        if (mark) { if (done.includes(true)) saved++; else left++; }
+      } catch (err) {
+        failed.push({ name: path.basename(photo.file), error: err.message });
+      }
+      await onProgress?.({ done: i + 1, total: photos.length });
+    }
+  } finally {
+    library.saveSavedPicks();
+  }
+  return { saved, left, failed };
 }
 
 module.exports = { copyPhotos, movePhotos, trashPhotos, savePicks };

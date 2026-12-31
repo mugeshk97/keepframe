@@ -107,6 +107,10 @@ class Library {
     const marks = (file) => new Map(readJson(file, []).map((e) => (typeof e === 'string' ? [e, this.index.get(e)?.key ?? null] : e)));
     this.favorites = marks(this.favFile);
     this.rejected = marks(this.rejectFile);
+    // Marks written to sidecars: path -> { key, wrote: { '.xmp': rating or null } }, by
+    // the sidecar's name after the photo's own. Only these are ever cleared again.
+    this.picksFile = path.join(dataDir, 'saved-picks.json');
+    this.picks = new Map(readJson(this.picksFile, []));
     this.photos = new Map();
     // Picture fingerprints, for finding similar photos: path -> { key, hash }
     this.analysisFile = path.join(dataDir, 'analysis.json');
@@ -260,7 +264,10 @@ class Library {
   }
   saveAnalysisSoon() {
     if (this.analysisTimer) return;
-    this.analysisTimer = setTimeout(() => this.saveAnalysis(), 3000);
+    this.analysisTimer = setTimeout(() => {
+      // Only a shortcut for the next start, so failing to save it stops nothing.
+      try { this.saveAnalysis(); } catch (err) { console.error(`Fingerprints were not saved: ${err.message}`); }
+    }, 3000);
     this.analysisTimer.unref(); // closing the app saves it anyway
   }
   saveAnalysis() {
@@ -268,6 +275,15 @@ class Library {
     this.analysisTimer = null;
     writeJson(this.analysisFile, [...this.analysis]);
   }
+
+  savedPick({ file, key }) {
+    const found = this.picks.get(file);
+    return found?.key === key ? found.wrote : null;
+  }
+  setSavedPick({ file, key }, wrote) {
+    if (Object.keys(wrote).length) this.picks.set(file, { key, wrote }); else this.picks.delete(file);
+  }
+  saveSavedPicks() { writeJson(this.picksFile, [...this.picks]); }
 
   remember(entry) {
     this.history.push(entry);
@@ -407,6 +423,7 @@ class Library {
   /** Also notes on each move what its photo became, as some drives round the modified date. */
   follow(moves) {
     let { favorites, rejected } = this;
+    let picksMoved = false;
     this.indexChanged ||= moves.length > 0;
     const still = [];
     const rename = (map, from, to, key) => {
@@ -440,6 +457,10 @@ class Library {
         favorites = carry(favorites, part, after[i].file, after[i].key);
         rejected = carry(rejected, part, after[i].file, after[i].key);
         rename(this.analysis, part.file, after[i].file, after[i].key);
+        const wrote = this.savedPick(part);
+        picksMoved ||= this.picks.has(part.file) || this.picks.has(after[i].file);
+        this.picks.delete(part.file);
+        this.setSavedPick(after[i], wrote || {});
       }
       this.photos.delete(photo.id);
       move.now = next;
@@ -449,6 +470,7 @@ class Library {
       }
     }
     this.saveMarks(favorites, rejected);
+    if (picksMoved) this.saveSavedPicks();
     if (moves.length) this.saveAnalysisSoon();
     return still.map((p) => this.view(p));
   }
@@ -483,6 +505,8 @@ class Library {
       if (raw) { this.index.delete(raw.file); this.analysis.delete(raw.file); }
     }
     this.saveMarks(without(this.favorites), without(this.rejected));
+    const picks = without(this.picks);
+    if (picks !== this.picks) { this.picks = picks; this.saveSavedPicks(); }
   }
 }
 

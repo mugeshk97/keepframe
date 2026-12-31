@@ -25,13 +25,15 @@ async function sidecarsOf(photo) {
   const dir = path.dirname(photo.file);
   const stem = stemOf(photo.file);
   const mine = new Set(filesOf(photo).map((f) => path.basename(f)));
-  const names = (await fs.readdir(dir)).filter((n) => n.startsWith(stem));
+  const entries = (await fs.readdir(dir, { withFileTypes: true })).filter((e) => e.name.startsWith(stem));
+  const names = entries.map((e) => e.name);
   const others = names.filter((n) => !mine.has(n) && kindOf(n) && stemOf(n) === stem);
   const rawIn = (list) => list.some((n) => kindOf(n) === 'raw');
   const own = [];
   const shared = [];
-  for (const name of names) {
-    if (!SIDECAR.test(name)) continue;
+  for (const entry of entries) {
+    const { name } = entry;
+    if (!SIDECAR.test(name) || !entry.isFile()) continue; // a link could lead to any file
     const of = stemOf(name);
     if (mine.has(of)) own.push(path.join(dir, name));
     if (of !== stem) continue;
@@ -51,28 +53,41 @@ const FAVORITE = { rating: 5, pick: 1, label: 3 };
 const REJECTED = { rating: -1, pick: -1, label: 1 };
 
 /**
- * The tags to change in a sidecar so that it says what the mark says, or null if it
- * already does. Stars given in another app stay. A photo without a mark loses only
- * what was written here before.
+ * What to change in a sidecar so that it says what the mark says.
+ *
+ * Stars given in another app stay, and a photo without a mark loses only what was
+ * written here before. A rejected photo gets a rating of -1, which is how darktable
+ * and others store it. Not in a file named as Lightroom does (IMG_1.xmp): there
+ * darktable takes -1 for "one star more", and Lightroom goes by the flag.
  * @param tags what the sidecar holds now
+ * @param wrote the rating written here before, null if none, undefined if this
+ *   sidecar was never written
+ * @returns { changes, wrote } with the tags to set, or to remove where null
  */
-function pickChanges(tags, mark) {
+function pickChanges(tags, mark, wrote, lightroom) {
   const number = (tag) => (tags[tag] == null || tags[tag] === '' ? null : Number(tags[tag]));
   const now = { rating: number(RATING), pick: number(PICK), label: number(LABEL) };
-  const written = [FAVORITE, REJECTED].find((m) => now.pick === m.pick && now.label === m.label);
-  let next;
+  const ours = now.rating !== null && now.rating === wrote;
+  const next = { ...now };
+  let rating = null;
   if (mark) {
-    next = { ...(mark === 'favorite' ? FAVORITE : REJECTED) };
-    const stars = now.rating > 0 && !(written && now.rating === written.rating);
-    if (stars) next.rating = now.rating;
-  } else {
-    if (!written) return null;
-    next = { rating: now.rating === written.rating ? null : now.rating, pick: null, label: null };
+    const { rating: wanted, ...flags } = mark === 'favorite' ? FAVORITE : REJECTED;
+    Object.assign(next, flags);
+    if (!(now.rating > 0) || ours) {
+      if (wanted > 0 || !lightroom) rating = wanted;
+      if (rating !== null || ours) next.rating = rating;
+    }
+  } else if (wrote !== undefined) {
+    if ([FAVORITE, REJECTED].some((m) => now.pick === m.pick && now.label === m.label)) { next.pick = null; next.label = null; }
+    if (ours) next.rating = null;
   }
   const changes = {};
   for (const [key, tag] of [['rating', RATING], ['pick', PICK], ['label', LABEL]]) if (next[key] !== now[key]) changes[tag] = next[key];
-  return Object.keys(changes).length ? changes : null;
+  return { changes, wrote: mark ? rating : undefined };
 }
+
+/** darktable knows its own files by their exact text, which would not survive a change. */
+const isDarktables = (tags) => Object.keys(tags).some((tag) => tag.startsWith('XMP-darktable:'));
 
 /**
  * Where a file's mark is written, given the names in its folder. RAW files use the
@@ -90,4 +105,4 @@ function pickFiles(file, names) {
   return wanted.filter(Boolean).map((n) => path.join(path.dirname(file), n));
 }
 
-module.exports = { filesOf, renamed, sidecarsOf, pickChanges, pickFiles };
+module.exports = { filesOf, renamed, sidecarsOf, pickChanges, pickFiles, isDarktables, stemOf };

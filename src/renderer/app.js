@@ -1129,7 +1129,8 @@ async function savePicks() {
   let result;
   try { result = await api.savePicks(); } catch (err) { toast(`The picks were not saved: ${message(err)}`); return; } finally { state.busy = false; }
   const [first] = result.failed;
-  toast(`Picks saved for ${plural(result.saved)}.${first ? ` ${plural(result.failed.length, 'photo')} could not be, including ${first.name}: ${first.error}` : ''}`);
+  const left = result.left ? ` ${plural(result.left)} already in darktable ${result.left === 1 ? 'was' : 'were'} left as ${result.left === 1 ? 'it is' : 'they are'}.` : '';
+  toast(`Picks saved for ${plural(result.saved)}.${left}${first ? ` ${plural(result.failed.length, 'photo')} could not be, including ${first.name}: ${first.error}` : ''}`);
 }
 let fileVerb = 'Moving';
 api.onFileProgress(({ done, total }) => { if (state.busy && total > 1) toast(`${fileVerb} ${done.toLocaleString()} of ${total.toLocaleString()}…`); });

@@ -9,7 +9,8 @@ const exists = (file) => fs.lstat(file).then(() => true, () => false);
 
 /** Copy one file, keeping its modified date, without ever replacing an existing one. */
 async function copyFile(from, to) {
-  const before = await fs.stat(from);
+  const before = await fs.lstat(from);
+  if (!before.isFile()) throw new Error(`${path.basename(from)} is not a file`); // a link could lead anywhere
   try {
     await fs.copyFile(from, to, fs.constants.COPYFILE_EXCL);
   } catch (err) {

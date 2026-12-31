@@ -100,11 +100,13 @@ To collect your picks, open **Favorites**, choose **Select all**, then **Copy to
 
 To move instead, press **Shift + M**. Moved favorites stay favorites, and Ctrl + Z moves them back.
 
-**Use your picks in another app:** **Save picks…** writes a small `.xmp` file beside every marked photo of the event. Favorites get 5 stars and a pick flag, and rejected photos a rating of -1 and a reject flag. Stars you gave in another app are kept, and so is everything else in an `.xmp` file that is already there. Nothing is written until you ask, so save again after changing marks; photos you cleared lose what was saved before.
+**Use your picks in another app:** **Save picks…** writes a small `.xmp` file beside every marked photo of the event. Favorites get 5 stars and a pick flag; rejected photos get a reject flag and, except for RAW, a rating of -1. Stars you gave in another app are kept, and so is everything else in an `.xmp` file that is already there. Nothing is written until you ask, so save again after changing marks. Clearing a mark and saving again removes only what Keepframe wrote.
 
-- **Lightroom Classic** shows picks for RAW photos other than DNG. It expects those of JPEG, HEIC and DNG inside the photo, which Keepframe never changes. Import the photos after saving your picks, or use **Metadata > Read Metadata from File** for those already there. Flags need version 13.2 or later.
-- **darktable** reads them when photos are imported.
-- **digiKam** must be set to read sidecar files. For RAW photos, also turn on the option for file names compatible with commercial programs.
+- **Lightroom Classic** (13.2 or later for flags) sees picks for RAW photos other than DNG. It expects those of JPEG, HEIC and DNG inside the photo, which Keepframe never changes. For new photos, save your picks before importing them. **For photos already in Lightroom, the order matters:** select them and choose **Metadata > Save Metadata to File**, then save your picks in Keepframe, then choose **Metadata > Read Metadata from File**. Without the first step, Lightroom may replace your edits with a file that does not have them.
+- **darktable** reads them when photos are imported. Rejected RAW photos arrive without a mark. Photos already in darktable are left alone, as it keeps its own edits in these files.
+- **digiKam** reads them once reading from sidecar files is turned on in its metadata settings.
+
+This follows how these apps describe or implement reading `.xmp` files, but has not been tried in the apps themselves yet. Please [report](https://github.com/mugeshk97/keepframe/issues) what you find.
 
 **Search and filters:** the bar above the photos narrows every view by words in the file name, by first and last day, and by camera. The counts on the left, **Select all** and the open photo's previous and next follow it.
 

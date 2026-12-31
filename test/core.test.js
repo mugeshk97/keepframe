@@ -1,6 +1,6 @@
 'use strict';
 const test = require('node:test');
-const assert = require('node:assert');
+const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -554,7 +554,7 @@ test('a long first scan that is interrupted keeps what it has read', async (t) =
   const lib = new Library(data, async () => { if (++reads > 40) await new Promise(() => {}); return {}; }); // stalls, as if closed here
   lib.saveEvery = 0;
   lib.scan(dir, () => {});
-  await new Promise((r) => setTimeout(r, 100));
+  for (let i = 0; i < 200 && reads < 56; i++) await new Promise((r) => setTimeout(r, 10)); // all 16 lanes stall
   let again = 0;
   await new Library(data, async () => { again++; return {}; }).scan(dir, () => {});
   assert.ok(again > 0 && again <= 40, `${again} read again`);
@@ -719,38 +719,95 @@ test('picks for a DNG never use the name Lightroom would read instead of its own
   assert.deepEqual(names('a.NEF', 'a.CR2'), ['a.NEF.xmp']);
 });
 
-test('saves picks where other apps look, keeping what those apps wrote', async (t) => {
+const { ExifTool } = require('exiftool-vendored');
+const XMP = (attributes) => `<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description rdf:about="" xmlns:xmp="http://ns.adobe.com/xap/1.0/" xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/" ${attributes}/></rdf:RDF></x:xmpmeta>`;
+/** Saves picks with the real exiftool, and reads back [stars, Lightroom flag, digiKam label]. */
+function picks(t) {
   const { savePicks } = require('../src/batch');
-  const { ExifTool } = require('exiftool-vendored');
   const exif = new ExifTool({ maxProcs: 1 });
   t.after(() => exif.end());
-  const { lib, dir, views } = await shots(t, ['a.CR2', 'a.JPG', 'b.JPG', 'c.CR2', 'd.CR2', 'e.JPG', 'f.CR2']);
-  const ids = Object.fromEntries(views.map((v) => [v.name[0], v.id]));
-  const xmp = (attributes) => `<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description rdf:about="" xmlns:xmp="http://ns.adobe.com/xap/1.0/" xmlns:darktable="http://darktable.sf.net/" ${attributes}/></rdf:RDF></x:xmpmeta>`;
-  fs.writeFileSync(path.join(dir, 'c.xmp'), xmp('xmp:Rating="3"'));
-  fs.writeFileSync(path.join(dir, 'd.CR2.xmp'), xmp('xmp:Rating="0" darktable:history_end="4"'));
-  fs.writeFileSync(path.join(dir, 'e.JPG.xmp'), xmp('xmp:Rating="4"'));
-  fs.writeFileSync(path.join(dir, 'f.xmp'), 'not xmp');
-  const before = fs.readFileSync(path.join(dir, 'e.JPG.xmp'), 'utf8');
   const read = (file) => exif.readRaw(file, { readArgs: ['-G1', '-n'] });
-  const save = () => savePicks(lib, [...lib.photos.values()], { read, write: (f, tags) => exif.write(f, tags, { writeArgs: ['-overwrite_original', '-n'] }) });
-  const pick = async (name) => { const x = await read(path.join(dir, name)); return ['XMP-xmp:Rating', 'XMP-xmpDM:Pick', 'XMP-digiKam:PickLabel'].map((k) => x[k] ?? null); };
-  lib.setMark([ids.a, ids.c, ids.f], 'favorite');
+  const write = (file, tags) => exif.write(file, tags, { writeArgs: ['-overwrite_original', '-n'] });
+  return {
+    read,
+    save: (lib) => savePicks(lib, [...lib.photos.values()], { read, write }),
+    pick: async (...file) => { const x = await read(path.join(...file)); return ['XMP-xmp:Rating', 'XMP-xmpDM:Pick', 'XMP-digiKam:PickLabel'].map((k) => x[k] ?? null); },
+  };
+}
+
+test('saves picks where other apps look, keeping what those apps wrote', async (t) => {
+  const { read, save, pick } = picks(t);
+  const { lib, dir, views } = await shots(t, ['a.CR2', 'a.JPG', 'b.JPG', 'c.CR2', 'd.CR2', 'e.JPG', 'f.CR2', 'g.JPG']);
+  const ids = Object.fromEntries(views.map((v) => [v.name[0], v.id]));
+  const text = (name) => fs.readFileSync(path.join(dir, name), 'utf8');
+  fs.writeFileSync(path.join(dir, 'c.xmp'), XMP('xmp:Rating="5" crs:Exposure2012="+0.50"'));
+  fs.writeFileSync(path.join(dir, 'e.JPG.xmp'), XMP('xmp:Rating="4"'));
+  fs.writeFileSync(path.join(dir, 'f.xmp'), 'not xmp');
+  const darktable = XMP('xmlns:darktable="http://darktable.sf.net/" xmp:Rating="1" darktable:xmp_version="5"');
+  for (const f of ['d.CR2.xmp', 'g.JPG.xmp']) fs.writeFileSync(path.join(dir, f), darktable);
+  const before = text('e.JPG.xmp');
+  lib.setMark([ids.a, ids.c, ids.f, ids.g], 'favorite');
   lib.setMark([ids.b, ids.d], 'rejected');
-  const first = await save();
-  assert.equal(first.saved, 4);
+  const first = await save(lib);
+  assert.deepEqual([first.saved, first.left], [4, 1]);
   assert.deepEqual(first.failed.map((f) => f.name), ['f.CR2']);
-  assert.equal(fs.readFileSync(path.join(dir, 'f.xmp'), 'utf8'), 'not xmp');
-  assert.deepEqual(list(dir).filter((n) => n.endsWith('.xmp')), ['a.JPG.xmp', 'a.xmp', 'b.JPG.xmp', 'c.xmp', 'd.CR2.xmp', 'd.xmp', 'e.JPG.xmp', 'f.xmp']);
-  assert.deepEqual([await pick('a.xmp'), await pick('a.JPG.xmp')], [[5, 1, 3], [5, 1, 3]]);
-  assert.deepEqual([await pick('b.JPG.xmp'), await pick('d.xmp'), await pick('d.CR2.xmp')], [[-1, -1, 1], [-1, -1, 1], [-1, -1, 1]]);
-  assert.deepEqual(await pick('c.xmp'), [3, 1, 3]); // its own stars stay
-  assert.equal((await read(path.join(dir, 'd.CR2.xmp')))['XMP-darktable:History_end'], 4);
-  assert.equal(fs.readFileSync(path.join(dir, 'e.JPG.xmp'), 'utf8'), before);
-  // Changing one's mind replaces only what was written here.
+  assert.equal(text('f.xmp'), 'not xmp');
+  assert.deepEqual(list(dir).filter((n) => n.endsWith('.xmp')), ['a.JPG.xmp', 'a.xmp', 'b.JPG.xmp', 'c.xmp', 'd.CR2.xmp', 'd.xmp', 'e.JPG.xmp', 'f.xmp', 'g.JPG.xmp']);
+  assert.deepEqual([await pick(dir, 'a.xmp'), await pick(dir, 'a.JPG.xmp')], [[5, 1, 3], [5, 1, 3]]);
+  // darktable takes -1 in a file named as Lightroom does for "one star more".
+  assert.deepEqual([await pick(dir, 'b.JPG.xmp'), await pick(dir, 'd.xmp')], [[-1, -1, 1], [null, -1, 1]]);
+  // darktable knows its own files by their exact text, so they are not rewritten.
+  assert.deepEqual([text('d.CR2.xmp'), text('g.JPG.xmp')], [darktable, darktable]);
+  assert.deepEqual(await pick(dir, 'c.xmp'), [5, 1, 3]);
+  assert.equal((await read(path.join(dir, 'c.xmp')))['XMP-crs:Exposure2012'], '+0.50');
+  assert.equal(text('e.JPG.xmp'), before);
+  // Changing one's mind replaces only what was written here, not stars given elsewhere.
   lib.setMark([ids.a], 'rejected');
   lib.setMark([ids.b, ids.c], null);
-  await save();
-  assert.deepEqual([await pick('a.xmp'), await pick('b.JPG.xmp'), await pick('c.xmp')], [[-1, -1, 1], [null, null, null], [3, null, null]]);
-  assert.deepEqual(['a.CR2', 'a.JPG'].map((f) => fs.readFileSync(path.join(dir, f), 'utf8')), ['a.CR2', 'a.JPG']);
+  await save(lib);
+  assert.deepEqual([await pick(dir, 'a.xmp'), await pick(dir, 'a.JPG.xmp'), await pick(dir, 'b.JPG.xmp'), await pick(dir, 'c.xmp')], [[null, -1, 1], [-1, -1, 1], [null, null, null], [5, null, null]]);
+  assert.deepEqual(['a.CR2', 'a.JPG'].map(text), ['a.CR2', 'a.JPG']);
+});
+
+test('saving picks again never erases them from copies, or when marks were lost', async (t) => {
+  const { copyPhotos } = require('../src/batch');
+  const { save, pick } = picks(t);
+  const { lib, dir, views } = await shots(t, ['a.CR2', 'a.JPG']);
+  lib.setMark([views[0].id], 'favorite');
+  await save(lib);
+  fs.mkdirSync(path.join(dir, 'best'));
+  assert.equal((await copyPhotos(lib, [lib.get(views[0].id)], path.join(dir, 'best'))).added.length, 1);
+  await save(lib);
+  await save((await shots(t, [], {}, tmp(t), dir)).lib); // another computer, or a new profile
+  for (const f of ['a.xmp', 'a.JPG.xmp', 'best/a.xmp', 'best/a.JPG.xmp']) assert.deepEqual(await pick(dir, f), [5, 1, 3], f);
+});
+
+test('a pick that was saved can still be cleared after a move and a restart', async (t) => {
+  const { movePhotos } = require('../src/batch');
+  const { save, pick } = picks(t);
+  const { lib, dir, data, views } = await shots(t, ['a.CR2', 'a.JPG']);
+  lib.setMark([views[0].id], 'favorite');
+  await save(lib);
+  fs.mkdirSync(path.join(dir, 'best'));
+  fs.writeFileSync(path.join(dir, 'best', 'a.JPG'), 'other');
+  await movePhotos(lib, [lib.get(views[0].id)], path.join(dir, 'best'));
+  const later = await shots(t, [], { 'a.JPG': SHOT }, data, dir);
+  later.lib.setMark([later.views.find((v) => v.raw).id], null);
+  await save(later.lib);
+  for (const f of ['a (1).xmp', 'a (1).JPG.xmp']) assert.deepEqual(await pick(dir, 'best', f), [null, null, null], f);
+});
+
+test('sidecars that are links are neither copied, moved nor written', async (t) => {
+  const { copyPhotos, movePhotos } = require('../src/batch');
+  const { save } = picks(t);
+  const { lib, dir, views } = await shots(t, ['a.JPG']);
+  const secret = path.join(tmp(t), 'secret'), out = tmp(t), out2 = tmp(t);
+  fs.writeFileSync(secret, 'private');
+  fs.symlinkSync(secret, path.join(dir, 'a.JPG.xmp'));
+  lib.setMark([views[0].id], 'favorite');
+  assert.match((await save(lib)).failed[0].error, /link/);
+  await copyPhotos(lib, [lib.get(views[0].id)], out);
+  await movePhotos(lib, [lib.get(views[0].id)], out2);
+  assert.deepEqual([list(out), list(out2), list(dir)], [['a.JPG'], ['a.JPG'], ['a.JPG.xmp']]);
+  assert.equal(fs.readFileSync(secret, 'utf8'), 'private');
 });
