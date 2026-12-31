@@ -12,6 +12,7 @@ const { moveAll } = require('./move');
 const { copyPhotos, movePhotos, trashPhotos } = require('./batch');
 const { Renders } = require('./renders');
 const { candidates } = require('./similar');
+const { Events, isConnected } = require('./events');
 const { serveFile } = require('./serve');
 const { VideoTool } = require('./video');
 const { readJson, writeJson } = require('./store');
@@ -28,7 +29,7 @@ else app.whenReady().then(start);
 async function start() {
   const data = app.getPath('userData');
   const settingsFile = path.join(data, 'settings.json');
-  const settings = readJson(settingsFile, {});
+  const events = new Events(readJson(settingsFile, {}), (settings) => writeJson(settingsFile, settings));
   const thumbDir = path.join(data, 'photo-cache', 'thumb');
   const fullDir = path.join(data, 'photo-cache', 'full');
   for (const dir of [thumbDir, fullDir]) fs.mkdirSync(dir, { recursive: true });
@@ -47,12 +48,12 @@ async function start() {
     { urls: ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'] }, (_details, done) => done({ cancel: true }));
   const library = new Library(data, (file) => exif.read(file));
 
-  // A folder given on the command line is opened instead of the remembered one.
+  // A folder given on the command line is added to the events and opened.
   const isFolder = (p) => fs.existsSync(p) && fs.statSync(p).isDirectory();
   const arg = process.argv.slice(1)
     .filter((a) => !a.startsWith('-')).map((a) => path.resolve(a))
     .find((a) => a !== app.getAppPath() && isFolder(a));
-  if (arg) settings.folder = arg;
+  if (arg) events.open(events.add(arg).folder);
 
   // ---- images ----
   const renders = new Renders(renderPhoto, (photo, size) => path.join(size === 'thumb' ? thumbDir : fullDir, `${photo.id}-${photo.key}`));
@@ -155,28 +156,64 @@ async function start() {
   });
 
   // ---- commands from the window ----
-  ipcMain.handle('folder', () => settings.folder || null);
-
-  ipcMain.handle('choose-folder', async () => {
-    refuseWhileWorking();
-    const result = await dialog.showOpenDialog(win, {
-      title: 'Choose your photo folder', properties: ['openDirectory'],
-      defaultPath: settings.folder || app.getPath('pictures'),
-    });
-    if (result.canceled) return null;
-    settings.folder = result.filePaths[0];
+  const eventList = async () => ({
+    current: events.current?.folder ?? null,
+    list: await Promise.all(events.list.map(async (e) => ({
+      folder: e.folder, name: e.name, left: e.left, total: e.total, connected: await isConnected(e.folder),
+    }))),
+  });
+  // Only a finished scan can be counted, and only for the event it belongs to.
+  let scanned = false;
+  function noteProgress() {
+    const event = events.current;
+    if (!scanned || !event || library.root !== event.folder) return;
+    const now = library.progress();
+    if (now.left === event.left && now.total === event.total) return;
+    try { events.set(event.folder, now); } catch (err) { console.error(`Progress was not saved: ${err.message}`); }
+  }
+  const counted = async (work) => { try { return await work(); } finally { noteProgress(); } };
+  function openEvent(folder) {
+    if (folder === events.current?.folder) return;
+    events.open(folder);
+    scanned = false;
     library.history = [];
-    writeJson(settingsFile, settings);
-    return settings.folder;
+  }
+
+  ipcMain.handle('events', eventList);
+  ipcMain.handle('add-event', async () => {
+    refuseWhileWorking();
+    const near = events.current && path.dirname(events.current.folder);
+    const result = await dialog.showOpenDialog(win, {
+      title: 'Add event folders', buttonLabel: 'Add', properties: ['openDirectory', 'multiSelections'],
+      defaultPath: near && fs.existsSync(near) ? near : app.getPath('pictures'),
+    });
+    if (result.canceled || !result.filePaths.length) return null;
+    const [first] = result.filePaths.map((f) => events.add(f));
+    openEvent(first.folder);
+    return eventList();
+  });
+  ipcMain.handle('open-event', (_e, folder) => { refuseWhileWorking(); openEvent(folder); return eventList(); });
+  ipcMain.handle('rename-event', (_e, folder, name) => { events.rename(folder, name); return eventList(); });
+  ipcMain.handle('remove-event', (_e, folder) => {
+    refuseWhileWorking();
+    if (folder === events.current?.folder) { scanned = false; library.history = []; }
+    events.remove(folder);
+    return eventList();
   });
 
   ipcMain.handle('scan', async (_e, token) => {
-    if (!settings.folder) return null;
+    const event = events.current;
+    if (!event) return null;
     refuseWhileWorking();
+    scanned = false;
+    if (!(await isConnected(event.folder))) throw new Error('It may be on a drive that is not connected, or it was moved or renamed. Connect the drive, then choose Rescan.');
+    if (event !== events.current) return null; // another event was opened meanwhile
     renders.retry();
-    return library.scan(settings.folder, (batch) => {
+    const result = await library.scan(event.folder, (batch) => {
       if (!win.isDestroyed()) win.webContents.send('batch', { token, ...batch });
     });
+    if (result && event === events.current) { scanned = true; noteProgress(); }
+    return result;
   });
 
   ipcMain.handle('details', async (_e, id) => {
@@ -229,8 +266,8 @@ async function start() {
     for (const file of cached) await fsp.rm(file, { force: true }).catch(() => {});
   }
 
-  ipcMain.handle('mark', (_e, changes) => library.setMarks(changes));
-  ipcMain.handle('undo', () => exclusive(() => library.undo(moveAll, stopped)));
+  ipcMain.handle('mark', (_e, changes) => counted(() => library.setMarks(changes)));
+  ipcMain.handle('undo', () => counted(() => exclusive(() => library.undo(moveAll, stopped))));
 
   // ---- finding similar photos ----
   const send = (channel, data) => { if (!win.isDestroyed()) win.webContents.send(channel, data); };
@@ -264,25 +301,25 @@ async function start() {
 
   ipcMain.handle('trash', (_e, ids) => {
     const photos = [...new Set(ids)].map((id) => library.get(id));
-    return exclusive(() => trashPhotos(library, photos, { trashItem: (file) => shell.trashItem(file), stopped, onMoved: dropCached }));
+    return counted(() => exclusive(() => trashPhotos(library, photos, { trashItem: (file) => shell.trashItem(file), stopped, onMoved: dropCached })));
   });
 
   // Choosing the folder is the confirmation. Nothing is ever overwritten.
-  // The last folder is remembered separately for copying and for moving.
+  // Each event remembers its last folder, separately for copying and for moving.
   async function toFolder(ids, verb, setting, work) {
     const photos = [...new Set(ids)].map((id) => library.get(id));
+    const event = events.current;
     const what = photos.length === 1 ? path.basename(photos[0].file) : `${photos.length} items`;
     const choice = await dialog.showOpenDialog(win, {
       title: `${verb} ${what} to…`, buttonLabel: `${verb} here`, properties: ['openDirectory', 'createDirectory'],
-      defaultPath: [settings[setting], settings.folder].find((f) => f && fs.existsSync(f)),
+      defaultPath: [event[setting], event.folder].find((f) => f && fs.existsSync(f)),
     });
     if (choice.canceled) return null;
     const [folder] = choice.filePaths;
-    settings[setting] = folder;
-    writeJson(settingsFile, settings);
-    return exclusive(() => work(library, photos, folder, {
+    events.set(event.folder, { [setting]: folder });
+    return counted(() => exclusive(() => work(library, photos, folder, {
       stopped, onMoved: dropCached, onProgress: (progress) => send('file-progress', progress),
-    }));
+    })));
   }
   ipcMain.handle('copy', (_e, ids) => toFolder(ids, 'Copy', 'copyFolder', copyPhotos));
   ipcMain.handle('move', (_e, ids) => toFolder(ids, 'Move', 'moveFolder', movePhotos));

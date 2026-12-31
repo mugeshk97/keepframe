@@ -31,7 +31,7 @@ const fmtLength = (s) => { const t = Math.round(s); const m = Math.floor(t / 60)
   return `${h ? `${h}:${String(m).padStart(2, '0')}` : m}:${String(t % 60).padStart(2, '0')}`; };
 const url = (p, size) => `photo://media/${size}/${p.id}?v=${p.key}`;
 
-const state = { folder: null, photos: new Map(), shown: [], view: 'all', selection: new Set(), anchor: null, busy: false, sort: 'new', scanning: null, groups: [], skipped: 0, error: null, token: 0, selected: 0 };
+const state = { folder: null, events: [], photos: new Map(), shown: [], view: 'all', selection: new Set(), anchor: null, busy: false, sort: 'new', scanning: null, groups: [], skipped: 0, error: null, token: 0, selected: 0 };
 
 // ---------- timeline grid ----------
 const HEAD = 48, GAP = 4;
@@ -94,6 +94,7 @@ function refresh() {
   const all = [...state.photos.values()].filter(match || (() => true)); // the counts follow the filter too
   regroup();
   renderFilters();
+  renderEvents();
   state.shown = all.filter(VIEWS[state.view]).sort(state.view === 'similar' ? byGroup : SORTS[state.sort]);
   const at = state.shown.findIndex((p) => p.id === keep);
   state.selected = at >= 0 ? at : Math.min(state.selected, Math.max(0, state.shown.length - 1));
@@ -364,8 +365,8 @@ function renderStatus() {
   const empty = $('empty');
   empty.hidden = state.shown.length > 0 || Boolean(s);
   const [title, body, button] = !state.folder
-    ? ['Choose your photo folder', 'Photos and videos, including iPhone HEIC and Live Photos, arranged by the date they were taken. Subfolders are included.', true]
-    : state.error ? ['This folder could not be opened', state.error, true]
+    ? ['Add your first event', 'Choose the folder of an event. You can add as many as you like, from anywhere on this computer. Subfolders are included.', true]
+    : state.error ? ['This event could not be opened', state.error, false]
       : state.photos.size && filtering() ? ['Nothing found', `No ${{ all: 'photos or videos', undecided: 'undecided photos', similar: 'similar photos' }[state.view] || (state.view === 'videos' ? 'videos' : `${state.view} in this folder`)} match these filters.`, true]
       : state.photos.size && state.view !== 'all' ? {
         videos: ['No videos', 'This folder and its subfolders contain only photos.', false],
@@ -374,13 +375,13 @@ function renderStatus() {
         favorites: ['No favorites yet', 'Open a photo and press P to keep it and move on. You can then copy your favorites to a folder.', false],
         rejected: ['No rejected photos', 'Open a photo and press X to reject it and move on.', false],
       }[state.view]
-        : ['No photos or videos in this folder', 'Neither this folder nor its subfolders contain supported files.', true];
+        : ['No photos or videos in this folder', 'Neither this folder nor its subfolders contain supported files.', false];
   empty.querySelector('h1').textContent = title;
   empty.querySelector('p').textContent = body;
   const act = empty.querySelector('button');
   act.hidden = !button;
   act.dataset.act = state.photos.size && filtering() ? 'clear' : 'choose';
-  act.textContent = act.dataset.act === 'clear' ? 'Clear filters' : 'Choose folder';
+  act.textContent = act.dataset.act === 'clear' ? 'Clear filters' : 'Add folder';
 }
 
 /** True, with a message, while files are being moved or copied: rescanning then would show a half-done state. */
@@ -399,10 +400,9 @@ async function scan() {
   state.selection.clear();
   state.error = null;
   state.skipped = 0;
-  state.scanning = { done: 0, total: 0 };
-  $('folder-name').textContent = state.folder.split(/[\\/]/).filter(Boolean).pop() || state.folder;
-  $('choose').title = state.folder;
+  state.scanning = state.folder ? { done: 0, total: 0 } : null;
   refresh();
+  if (!state.folder) return; // the last event was removed
   try {
     const result = await api.scan(token);
     if (token !== state.token || !result) return;
@@ -413,6 +413,7 @@ async function scan() {
   }
   state.scanning = null;
   refreshInPlace();
+  checkConnected();
   api.findSimilar().catch(() => {}); // groups fill in as photos are compared
 }
 api.onBatch(({ token, photos, done, total }) => {
@@ -452,17 +453,99 @@ api.onHashes((list) => {
   }, 700);
 });
 
-async function choose() {
-  if (waitForFiles()) return;
-  state.busy = true;
-  let folder;
-  try { folder = await api.chooseFolder(); } finally { state.busy = false; }
-  if (!folder) return;
-  if (folder !== state.folder) clearFilter();
+// ---------- events ----------
+/** Take over the list from the main process and, if another event is open now, show it. */
+function setEvents({ list, current: folder }) {
+  state.events = list;
+  if (folder === state.folder) { renderEvents(); return; }
   state.folder = folder;
+  clearFilter();
   $('scroll').scrollTop = 0;
   scan();
 }
+function renderEvents() {
+  const open = state.events.find((e) => e.folder === state.folder);
+  if (open && !state.scanning && !state.error) {
+    open.total = state.photos.size;
+    open.left = [...state.photos.values()].filter(VIEWS.undecided).length;
+  }
+  const box = $('event-list');
+  const old = new Map([...box.children].map((n) => [n.dataset.folder, n]));
+  state.events.forEach((e, i) => {
+    let row = old.get(e.folder);
+    old.delete(e.folder);
+    if (!row) {
+      row = el('div', 'event');
+      row.dataset.folder = e.folder;
+      const go = el('button', 'side'), more = el('button', 'more');
+      go.append(el('b'), el('span'));
+      go.title = e.folder;
+      go.onclick = () => openEvent(e.folder);
+      more.append(icon('more'));
+      more.onclick = () => editEvent(e.folder);
+      row.append(go, more);
+    }
+    if (box.children[i] !== row) box.insertBefore(row, box.children[i] || null);
+    const [go, more] = row.children;
+    go.firstChild.textContent = e.name;
+    go.lastChild.textContent = !e.connected ? 'not connected' : e.total === undefined ? ''
+      : e.total === 0 ? 'empty' : e.left === 0 ? 'done' : `${e.left.toLocaleString()} left`;
+    go.classList.toggle('off', !e.connected);
+    go.setAttribute('aria-pressed', e === open);
+    more.setAttribute('aria-label', `Edit ${e.name}`);
+    more.title = 'Rename or remove';
+  });
+  for (const n of old.values()) n.remove();
+}
+/** Run a change to the events, reporting a failure. */
+async function changeEvents(work) {
+  try {
+    const result = await work();
+    if (result) setEvents(result);
+    return Boolean(result);
+  } catch (err) {
+    toast(`That did not work: ${message(err)}`);
+    return false;
+  }
+}
+function openEvent(folder) {
+  if (folder === state.folder || waitForFiles()) return;
+  changeEvents(() => api.openEvent(folder));
+}
+async function choose() {
+  if (waitForFiles()) return;
+  state.busy = true; // the folder window is open
+  let result;
+  const added = await changeEvents(async () => {
+    try { result = await api.addEvent(); } finally { state.busy = false; }
+    return result;
+  });
+  if (added) $('event-list').querySelector('[aria-pressed=true]')?.scrollIntoView({ block: 'nearest' });
+}
+function editEvent(folder) {
+  const event = state.events.find((e) => e.folder === folder);
+  const dialog = $('event-dialog');
+  $('event-name').value = event.name;
+  $('event-folder').textContent = folder;
+  dialog.returnValue = 'cancel';
+  dialog.onclose = async () => {
+    if (dialog.returnValue === 'save') changeEvents(() => api.renameEvent(folder, $('event-name').value));
+    if (dialog.returnValue === 'remove' && !waitForFiles() && await changeEvents(() => api.removeEvent(folder))) {
+      toast(`${event.name} was taken off the list. Its photos were not touched.`);
+    }
+  };
+  dialog.showModal();
+  $('event-name').select();
+}
+// Enter in the name field would otherwise press the first button, which removes.
+$('event-name').onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); $('event-dialog').querySelector('[value=save]').click(); } };
+// A drive may have been connected or removed while another window was in front.
+async function checkConnected() {
+  const { list } = await api.events();
+  for (const e of state.events) e.connected = list.find((n) => n.folder === e.folder)?.connected ?? e.connected;
+  renderEvents();
+}
+window.addEventListener('focus', checkConnected);
 
 const message = (err) => String(err.message || err).replace(/^Error invoking remote method '[^']*': (Error: )?/, '');
 let toastTimer;
@@ -1075,22 +1158,23 @@ $('stage').addEventListener('pointerleave', () => { pointer = null; });
 new ResizeObserver(() => { if (viewing() && viewer.actual) placeActual($('full').naturalWidth || current().width, $('full').naturalHeight || current().height); }).observe($('stage'));
 
 document.addEventListener('keydown', (e) => {
+  if (document.querySelector('dialog[open]')) return; // it handles its own keys
   if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && !e.target.matches('input')) {
     e.preventDefault();
     if (!e.repeat) undo();
     return;
   }
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a' && !viewing() && !comparing() && !$('confirm').open && !e.target.matches('input')) {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a' && !viewing() && !comparing() && !e.target.matches('input')) {
     e.preventDefault();
     selectAll();
     return;
   }
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f' && state.folder && !viewing() && !comparing() && !$('confirm').open) {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f' && state.folder && !viewing() && !comparing()) {
     e.preventDefault();
     $('f-text').select();
     return;
   }
-  if ($('confirm').open || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.target.matches('input, select')) { if (e.key === 'Escape') e.target.blur(); return; }
   const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
   const toFolder = e.shiftKey ? moveToFolder : copyToFolder;
@@ -1132,6 +1216,7 @@ document.addEventListener('keydown', (e) => {
 });
 
 (async () => {
-  state.folder = await api.folder();
-  if (state.folder) scan(); else refresh();
+  const events = await api.events();
+  state.events = events.list;
+  if (events.current) setEvents(events); else refresh();
 })();

@@ -247,6 +247,13 @@ class Library {
     return holds(this.favorites, photo) ? 'favorite' : holds(this.rejected, photo) ? 'rejected' : null;
   }
 
+  /** How many of the listed photos are still undecided. */
+  progress() {
+    let left = 0;
+    for (const p of this.photos.values()) if (!holds(this.favorites, p) && !holds(this.rejected, p)) left++;
+    return { left, total: this.photos.size };
+  }
+
   /** Tie marks saved by earlier versions to the photos they were found on. */
   adoptMarks() {
     const adopt = (marks) => {

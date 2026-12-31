@@ -1,0 +1,77 @@
+'use strict';
+const fs = require('fs/promises');
+const path = require('path');
+const { setTimeout: sleep } = require('timers/promises');
+
+/**
+ * The folders the user works on, one per event, wherever they are. Each is
+ * { folder, name, copyFolder?, moveFolder?, left?, total? }, known by its folder.
+ * This is only a list: changing it never touches the folders themselves.
+ */
+class Events {
+  /** @param settings the saved settings, of which this keeps `events` and `folder` (the open one) */
+  constructor(settings, save) {
+    this.settings = settings;
+    this.save = () => save(settings);
+    if (!Array.isArray(settings.events)) {
+      settings.events = [];
+      if (settings.folder) { // from a version that knew one folder only
+        const first = this.create(settings.folder);
+        for (const key of ['copyFolder', 'moveFolder']) if (settings[key]) first[key] = settings[key];
+        settings.folder = first.folder;
+      }
+      delete settings.copyFolder;
+      delete settings.moveFolder;
+    }
+  }
+
+  get list() { return this.settings.events; }
+  get current() { return this.list.find((e) => e.folder === this.settings.folder) || null; }
+
+  get(folder) {
+    const event = this.list.find((e) => e.folder === folder);
+    if (!event) throw new Error('Unknown event');
+    return event;
+  }
+
+  create(folder) {
+    const full = path.resolve(folder);
+    const event = { folder: full, name: path.basename(full) || full };
+    this.list.push(event);
+    return event;
+  }
+
+  /** Add a folder, or find it if it is already listed. */
+  add(folder) {
+    const known = this.list.find((e) => e.folder === path.resolve(folder));
+    if (known) return known;
+    const event = this.create(folder);
+    this.save();
+    return event;
+  }
+
+  open(folder) { this.settings.folder = this.get(folder).folder; this.save(); }
+  set(folder, values) { Object.assign(this.get(folder), values); this.save(); }
+
+  rename(folder, name) {
+    const clean = String(name).trim().slice(0, 100);
+    if (!clean) throw new Error('An event needs a name');
+    this.set(folder, { name: clean });
+  }
+
+  /** Take an event off the list. If it was open, the one after it (or else before) opens. */
+  remove(folder) {
+    const at = this.list.indexOf(this.get(folder));
+    this.list.splice(at, 1);
+    if (this.settings.folder === folder) this.settings.folder = (this.list[at] || this.list[at - 1])?.folder ?? null;
+    this.save();
+  }
+}
+
+/** Whether a folder can be reached now. A network drive that does not answer counts as no. */
+const isConnected = (folder) => Promise.race([
+  fs.stat(folder).then((s) => s.isDirectory(), () => false),
+  sleep(2000, false, { ref: false }),
+]);
+
+module.exports = { Events, isConnected };

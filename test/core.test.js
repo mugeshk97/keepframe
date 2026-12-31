@@ -498,3 +498,50 @@ test('display failures are remembered until a retry, but not for missing files',
   assert.deepEqual(await Promise.all([renders.get(photo, 'thumb'), renders.get(photo, 'thumb')]), [out, out]);
   assert.equal(tries, 4);
 });
+
+test('events are remembered with their own name, copy folder and progress', () => {
+  const { Events } = require('../src/events');
+  let saved;
+  const open = (settings) => new Events(settings, (s) => { saved = JSON.stringify(s); });
+  const e = open({});
+  assert.deepEqual([e.list, e.current], [[], null]);
+  e.add('/photos/Goa/');
+  e.add('/disk2/Wedding');
+  assert.equal(e.add('/photos/Goa').name, 'Goa'); // already there: not added twice
+  assert.deepEqual(e.list.map((x) => x.folder), ['/photos/Goa', '/disk2/Wedding']);
+  e.open('/disk2/Wedding');
+  e.set('/disk2/Wedding', { copyFolder: '/picks/w' });
+  e.set('/photos/Goa', { left: 3, total: 9 });
+  e.rename('/photos/Goa', '  Goa Trip ');
+  assert.throws(() => e.rename('/photos/Goa', '  '), /name/);
+  assert.throws(() => e.open('/elsewhere'), /Unknown event/);
+  const again = open(JSON.parse(saved));
+  assert.deepEqual(again.current, { folder: '/disk2/Wedding', name: 'Wedding', copyFolder: '/picks/w' });
+  assert.deepEqual(again.list[0], { folder: '/photos/Goa', name: 'Goa Trip', left: 3, total: 9 });
+});
+
+test('the folder used before events existed becomes the first event', () => {
+  const { Events } = require('../src/events');
+  const e = new Events({ folder: '/photos/Goa', copyFolder: '/picks', moveFolder: '/moved' }, () => {});
+  assert.deepEqual(e.list, [{ folder: '/photos/Goa', name: 'Goa', copyFolder: '/picks', moveFolder: '/moved' }]);
+  assert.equal(e.current, e.list[0]);
+});
+
+test('removing the open event opens its neighbour, and the last one leaves none', () => {
+  const { Events } = require('../src/events');
+  const e = new Events({}, () => {});
+  for (const f of ['/a', '/b', '/c']) e.add(f);
+  e.open('/b');
+  e.remove('/a');
+  assert.equal(e.current.folder, '/b');
+  e.remove('/b');
+  assert.equal(e.current.folder, '/c');
+  e.remove('/c');
+  assert.equal(e.current, null);
+});
+
+test('counts the photos left to decide', async (t) => {
+  const { lib, photos: p } = await library(t, ['a.jpg', 'b.jpg', 'c.jpg']);
+  lib.setMarks([[p['a.jpg'], 'favorite'], [p['b.jpg'], 'rejected']]);
+  assert.deepEqual(lib.progress(), { left: 1, total: 3 });
+});

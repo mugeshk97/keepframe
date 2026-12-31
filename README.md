@@ -1,10 +1,10 @@
 # Photo Viewer
 
-A desktop timeline for a folder of photos, including iPhone HEIC.
+A desktop timeline for folders of photos, one per event, including iPhone HEIC.
 
     npm install
-    npm start                      # choose a folder in the app
-    npm start -- /path/to/photos   # or open one directly
+    npm start                      # add folders in the app
+    npm start -- /path/to/photos   # or add and open one directly
 
 On Ubuntu 24.04 and later, Electron's sandbox helper must belong to root. Run this once after each `npm install` that downloads Electron:
 
@@ -18,6 +18,12 @@ On Ubuntu 24.04 and later, Electron's sandbox helper must belong to root. Run th
 **Live Photos:** a photo and clip carrying the same Apple identifier appear as one photo. Trashing the photo also trashes its clip.
 
 **Dates:** the capture date in the photo, then a date in the file name, then the file's modified date. The details panel says when a fallback was used.
+
+## Events
+
+Keep each event in its own folder, anywhere on this computer. **Add folder…** puts it in the **Events** list (you can choose several at once), where it stays. Click an event to show only its photos, so marks, search and **Select all** never reach into another.
+
+The list shows how many photos and videos are left to decide in each event, as of the last time it was open. Each event remembers its own folder for copies. The **⋯** beside an event renames it or takes it off the list; neither touches the folder, its photos or their marks. An event on a drive that is not connected stays in the list until the drive is back.
 
 ## Culling
 
@@ -51,7 +57,7 @@ Open the first photo in **Undecided** and go through them with the keyboard. Whe
 
 Everything runs on this computer, and the app refuses all web requests.
 
-Undo lasts until the app is closed or another folder is chosen. It cannot bring back trashed photos; restore those from the system trash.
+Undo lasts until the app is closed or another event is opened. It cannot bring back trashed photos; restore those from the system trash.
 
 To collect your picks, open **Favorites**, choose **Select all**, then **Copy to folder…**. The originals stay where they are, with their marks. Different files with the same name are kept side by side as `name (1)`, files the folder already has are not copied again, and Live Photo clips go with their photo. Copies start without a mark. Undo does not remove copies.
 

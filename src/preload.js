@@ -2,8 +2,11 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('api', {
-  folder: () => ipcRenderer.invoke('folder'),
-  chooseFolder: () => ipcRenderer.invoke('choose-folder'),
+  events: () => ipcRenderer.invoke('events'),
+  addEvent: () => ipcRenderer.invoke('add-event'),
+  openEvent: (folder) => ipcRenderer.invoke('open-event', folder),
+  renameEvent: (folder, name) => ipcRenderer.invoke('rename-event', folder, name),
+  removeEvent: (folder) => ipcRenderer.invoke('remove-event', folder),
   scan: (token) => ipcRenderer.invoke('scan', token),
   details: (id) => ipcRenderer.invoke('details', id),
   mark: (changes) => ipcRenderer.invoke('mark', changes),
