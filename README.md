@@ -2,18 +2,34 @@
 
 # Keepframe
 
-A desktop timeline for folders of photos, one per event, including iPhone HEIC.
+**Come home with 2,000 photos, keep the best 100.** Keepframe is a fast, keyboard-driven desktop app for sorting the photos of an event: go through them one by one, compare similar shots side by side, copy your picks to a folder and trash the rest.
+
+![An event in Keepframe, with favorites and a rejected photo](docs/events.png)
+
+- **Opens iPhone photos:** HEIC, Live Photos and HEVC videos, as well as JPEG, RAW and more
+- **One list for all your events,** wherever their folders are, showing how many photos are left to decide
+- **Finds similar shots** and compares up to four at once with linked zoom
+- **Private:** no account and no uploads. Everything stays on your computer
+- **Careful:** originals are never edited, copies never overwrite anything, and deleting uses the system trash
+
+![Two similar shots side by side](docs/compare.png)
+
+Keepframe runs on Linux. Windows and macOS are not supported yet.
 
 ## Install (Ubuntu, Debian)
 
-    npm install
-    npm run dist
-    sudo apt install ./dist/keepframe_1.2.0_amd64.deb
+Download the `.deb` file from the [latest release](https://github.com/mugeshk97/keepframe/releases/latest) (64-bit Intel and AMD), then install it from the folder it is in:
 
-This replaces the app's earlier version, Photo Viewer, if it is installed. Then open **Keepframe** from the applications menu. To update, close the app, raise `version` in `package.json` and repeat the last two steps with the new file name. To uninstall, run `sudo apt remove keepframe`; the events list and marks are kept. The installed app and `npm start` share the same events and marks.
+    sudo apt install ./keepframe_*_amd64.deb
+
+Then open **Keepframe** from the applications menu. This also installs `ffmpeg`, which is used for videos. To update, close the app and do the same with the new file. To uninstall, run `sudo apt remove keepframe`; the events list and marks are kept.
 
 ## Run from source
 
+You need Node.js 22.12 or later, and `ffmpeg` for videos (`sudo apt install ffmpeg`).
+
+    git clone https://github.com/mugeshk97/keepframe.git
+    cd keepframe
     npm install
     npm start                      # add folders in the app
     npm start -- /path/to/photos   # or add and open one directly
@@ -23,9 +39,13 @@ On Ubuntu 24.04 and later, Electron's sandbox helper must belong to root. Run th
     sudo chown root:root node_modules/electron/dist/chrome-sandbox
     sudo chmod 4755 node_modules/electron/dist/chrome-sandbox
 
+`npm run dist` builds the installer in `dist/`. An installed app and `npm start` share the same events and marks.
+
+## What it opens
+
 **Formats:** HEIC/HEIF, JPEG, PNG, WebP, GIF, AVIF, BMP, TIFF, and RAW (DNG, CR2, CR3, NEF, ARW and others, through their embedded preview). Videos: MOV, MP4, M4V, WebM, MKV, AVI, 3GP, MTS, MPEG and WMV.
 
-**Videos:** played directly when possible. Others, such as iPhone HEVC, play from a temporary copy that is made while you watch and kept in the app's cache (HDR shown as SDR; 4K and HDR at 720p; above 35 fps at 30 fps). Originals are untouched. The next video is prepared in the background. This uses the ffmpeg program downloaded by `ffmpeg-static`; npm may hold back that download until you run `npm install-scripts approve ffmpeg-static` and install again.
+**Videos:** played directly when possible. Others, such as iPhone HEVC, play from a temporary copy that is made while you watch and kept in the app's cache (HDR shown as SDR; 4K and HDR at 720p; above 35 fps at 30 fps). Originals are untouched. The next video is prepared in the background. This uses the `ffmpeg` installed on your system.
 
 **Live Photos:** a photo and clip carrying the same Apple identifier appear as one photo. Trashing the photo also trashes its clip.
 
@@ -67,7 +87,7 @@ Open the first photo in **Undecided** and go through them with the keyboard. Whe
 
 **Similar** groups shots of the same scene taken within a minute of each other with the same camera. Photos without a capture date in the file are left out. **Compare** shows up to four at once with linked zoom: 1–4 choose, X rejects and brings in the next, B keeps the best and rejects the rest.
 
-Everything runs on this computer, and the app refuses all web requests.
+Everything runs on this computer, and the app refuses all web requests. **Project page** in the About window opens in your browser.
 
 Undo lasts until the app is closed or another event is opened. It cannot bring back trashed photos; restore those from the system trash.
 
@@ -85,6 +105,14 @@ Originals are never edited. Delete uses the system trash after a confirmation. F
 
 What a scan has read is saved every 15 seconds, so closing the app during a long first scan does not start it over. Thumbnails are limited to about 2 GB and full-size copies and converted videos to about 3 GB; those unused for longest go first.
 
-Run the tests with `npm test`.
+## Contributing
+
+Bug reports and pull requests are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Credits and license
+
+Created by [Mugesh Kannan K S](https://github.com/mugeshk97).
+
+Keepframe is free and open source under the [MIT license](LICENSE). It builds on Electron, sharp, libheif, ExifTool and others, listed with their licenses in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). The photos in the screenshots are [credited here](docs/CREDITS.md).
 
 The icon and logo are in `build/`: `icon.svg`, `icon-small.svg` for 16 and 24 pixels, and `logo-on-dark.svg` and `logo-on-light.svg`. The letters are drawn from Ubuntu Sans.

@@ -19,6 +19,8 @@ const { serveFile } = require('./serve');
 const { VideoTool } = require('./video');
 const { readJson, writeJson } = require('./store');
 
+const { version, homepage } = require('../package.json');
+
 const FULL_CACHE_BYTES = 3e9;
 const THUMB_CACHE_BYTES = 2e9; // some 70,000 photos
 
@@ -51,7 +53,7 @@ async function start() {
   const cores = os.availableParallelism();
   const exif = new ExifTool({ maxProcs: Math.max(2, Math.min(6, cores - 1)) });
   const pool = new Pool(Math.max(2, Math.min(6, cores - 1)));
-  const video = new VideoTool(ffmpegPath());
+  const video = new VideoTool('ffmpeg'); // the one installed on this computer
   // Nothing in this app needs the internet, so web requests are refused outright.
   session.defaultSession.webRequest.onBeforeRequest(
     { urls: ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'] }, (_details, done) => done({ cancel: true }));
@@ -334,6 +336,14 @@ async function start() {
   ipcMain.handle('copy', (_e, ids) => toFolder(ids, 'Copy', 'copyFolder', copyPhotos));
   ipcMain.handle('move', (_e, ids) => toFolder(ids, 'Move', 'moveFolder', movePhotos));
 
+  ipcMain.handle('version', () => version);
+  // The addresses are fixed here, so the window can never choose what is opened.
+  ipcMain.handle('open-project', () => shell.openExternal(homepage));
+  ipcMain.handle('open-notices', async () => {
+    const problem = await shell.openPath(path.join(app.getAppPath(), 'THIRD-PARTY-NOTICES.md'));
+    if (problem) throw new Error(problem);
+  });
+
   ipcMain.handle('reveal', (_e, id) => shell.showItemInFolder(library.get(id).file));
 
   app.on('window-all-closed', async () => {
@@ -345,9 +355,4 @@ async function start() {
   });
 
   await win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
-}
-
-// In a packaged app the program must be outside the archive to be run.
-function ffmpegPath() {
-  return (require('ffmpeg-static') || 'ffmpeg').replace('app.asar', 'app.asar.unpacked');
 }

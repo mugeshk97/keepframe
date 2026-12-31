@@ -45,6 +45,7 @@
       <button class="side" data-view="rejected">Rejected <span></span></button>
     </nav>
     <nav id="months" aria-label="Timeline"></nav>
+    <button id="about" class="side"><svg><use href="#i-info"/></svg>About Keepframe</button>
   </aside>
   <main>
     <header id="selection" hidden>
@@ -139,6 +140,14 @@
     <p>Removing an event only takes it off this list. Its folder, photos and marks are kept.</p>
     <div><button value="remove" class="text" formnovalidate>Remove from list</button><button value="cancel" class="text" formnovalidate>Cancel</button><button value="save" class="primary">Save</button></div>
   </form>
+</dialog>
+<dialog id="about-dialog" aria-labelledby="about-title">
+  <svg><use href="#logo-mark"/></svg>
+  <h2 id="about-title">Keepframe</h2>
+  <p id="about-version"></p>
+  <p>Created by Mugesh Kannan K S. Free and open source under the MIT license.</p>
+  <p><button id="about-project" class="text">Project page</button><button id="about-notices" class="text">Third-party licenses</button></p>
+  <form method="dialog"><button class="primary" autofocus>Close</button></form>
 </dialog>
 <div id="toast" role="alert" hidden></div>
 <script src="../similar.js"></script>

@@ -538,6 +538,10 @@ function editEvent(folder) {
   dialog.showModal();
   $('event-name').select();
 }
+api.version().then((version) => { $('about-version').textContent = `Version ${version}`; });
+$('about').onclick = () => $('about-dialog').showModal();
+$('about-project').onclick = () => api.openProject().catch(() => toast('The project page could not be opened'));
+$('about-notices').onclick = () => api.openNotices().catch(() => toast('The license file could not be opened'));
 // Enter in the name field would otherwise press the first button, which removes.
 $('event-name').onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); $('event-dialog').querySelector('[value=save]').click(); } };
 // A drive may have been connected or removed while another window was in front.

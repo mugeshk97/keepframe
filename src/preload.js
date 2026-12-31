@@ -22,6 +22,9 @@ contextBridge.exposeInMainWorld('api', {
   move: (ids) => ipcRenderer.invoke('move', ids),
   copy: (ids) => ipcRenderer.invoke('copy', ids),
   onFileProgress: (fn) => { ipcRenderer.on('file-progress', (_e, p) => fn(p)); },
+  version: () => ipcRenderer.invoke('version'),
+  openProject: () => ipcRenderer.invoke('open-project'),
+  openNotices: () => ipcRenderer.invoke('open-notices'),
   reveal: (id) => ipcRenderer.invoke('reveal', id),
   onBatch: (fn) => { ipcRenderer.on('batch', (_e, batch) => fn(batch)); },
 });

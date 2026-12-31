@@ -1,0 +1,24 @@
+# Pushing a tag such as v1.3.0 tests the app, builds the installer and puts it in a
+# draft release. Nobody else sees the draft until it is published by hand on GitHub.
+name: Release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Check that the tag matches the version in package.json
+        run: test "$GITHUB_REF_NAME" = "v$(node -p 'require("./package.json").version')"
+      - run: npm ci
+      - run: npm test
+      - run: npm run dist
+      - run: gh release create "$GITHUB_REF_NAME" dist/*.deb --draft --verify-tag --generate-notes --title "Keepframe $GITHUB_REF_NAME"
+        env:
+          GH_TOKEN: ${{ github.token }}
