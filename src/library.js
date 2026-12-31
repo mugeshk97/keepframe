@@ -318,6 +318,25 @@ class Library {
     return { left, total: this.photos.size };
   }
 
+  /** The first and last capture time, leaving out photos dated only by their file. */
+  span() {
+    let first = null;
+    let last = null;
+    for (const { time, dateSource } of this.photos.values()) {
+      if (dateSource === 'file modified date') continue;
+      if (first === null || time < first) first = time;
+      if (last === null || time > last) last = time;
+    }
+    return { first, last };
+  }
+
+  /** Photos to represent the event, best first: favorites, then others, rejects and videos last. */
+  covers(count = 3) {
+    const rank = (p) => (kindOf(p.file) === 'video' ? 3 : 0) + ['favorite', null, 'rejected'].indexOf(this.markOn(p));
+    return [...this.photos.values()].map((p) => [rank(p), p]).sort(([a, p], [b, q]) => a - b || p.time - q.time || p.file.localeCompare(q.file))
+      .slice(0, count).map(([, p]) => p);
+  }
+
   /** Tie marks saved by earlier versions to the photos they were found on. */
   adoptMarks() {
     const adopt = (marks) => {

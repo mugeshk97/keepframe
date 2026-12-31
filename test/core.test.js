@@ -811,3 +811,14 @@ test('sidecars that are links are neither copied, moved nor written', async (t) 
   assert.deepEqual([list(out), list(out2), list(dir)], [['a.JPG'], ['a.JPG'], ['a.JPG.xmp']]);
   assert.equal(fs.readFileSync(secret, 'utf8'), 'private');
 });
+
+test('an event knows its dates and which photos represent it', async (t) => {
+  const { lib, views } = await shots(t, ['a.jpg', 'b.jpg', 'c.jpg', 'd.mov', 'e.jpg'],
+    { 'a.jpg': '2024:05:01 08:00:00', 'b.jpg': '2024:05:03 09:00:00', 'c.jpg': '2024:05:02 09:00:00', 'd.mov': '2024:05:01 07:00:00', 'e.jpg': null });
+  const id = Object.fromEntries(views.map((v) => [v.name[0], v.id]));
+  assert.deepEqual(lib.span(), { first: utc(2024, 4, 1, 7), last: utc(2024, 4, 3, 9) }); // not e, dated by its file
+  lib.setMark([id.b], 'favorite');
+  lib.setMark([id.a], 'rejected');
+  assert.deepEqual(lib.covers(5).map((p) => path.basename(p.file)), ['b.jpg', 'c.jpg', 'e.jpg', 'a.jpg', 'd.mov']);
+  assert.deepEqual(new Library(tmp(t), async () => ({})).span(), { first: null, last: null });
+});

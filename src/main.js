@@ -14,7 +14,7 @@ const { prune } = require('./cache');
 const { Renders } = require('./renders');
 const { candidates } = require('./similar');
 const { dataFolder } = require('./datadir');
-const { Events, isConnected } = require('./events');
+const { Events, isConnected, coverName } = require('./events');
 const { serveFile } = require('./serve');
 const { VideoTool } = require('./video');
 const { readJson, writeJson } = require('./store');
@@ -40,7 +40,8 @@ async function start() {
   const events = new Events(readJson(settingsFile, {}), (settings) => writeJson(settingsFile, settings));
   const thumbDir = path.join(data, 'photo-cache', 'thumb');
   const fullDir = path.join(data, 'photo-cache', 'full');
-  for (const dir of [thumbDir, fullDir]) fs.mkdirSync(dir, { recursive: true });
+  const coverDir = path.join(data, 'covers');
+  for (const dir of [thumbDir, fullDir, coverDir]) fs.mkdirSync(dir, { recursive: true });
   for (const dir of [thumbDir, fullDir]) {
     // Left behind if the app closed while a picture was being written.
     for (const name of fs.readdirSync(dir)) if (/\.(tmp|jpg)$/.test(name)) fs.rmSync(path.join(dir, name), { force: true });
@@ -109,6 +110,10 @@ async function start() {
   protocol.handle('photo', async (request) => {
     try {
       const [, size, id] = new URL(request.url).pathname.split('/');
+      if (size === 'cover') {
+        if (!events.list.some((e) => coverName(e.folder) === id)) return new Response(null, { status: 404 });
+        return new Response(await fsp.readFile(path.join(coverDir, id)), { headers: { 'content-type': 'image/webp', 'cache-control': 'no-store' } });
+      }
       if (!['thumb', 'full', 'clip', 'converted', 'stream'].includes(size)) return new Response(null, { status: 404 });
       const photo = library.get(id); // only photos in the opened folder can be read
       if (size === 'clip') {
@@ -171,7 +176,8 @@ async function start() {
   const eventList = async () => ({
     current: events.current?.folder ?? null,
     list: await Promise.all(events.list.map(async (e) => ({
-      folder: e.folder, name: e.name, left: e.left, total: e.total, connected: await isConnected(e.folder),
+      folder: e.folder, name: e.name, left: e.left, total: e.total, first: e.first, last: e.last, opened: e.opened,
+      cover: e.cover ? `${coverName(e.folder)}?v=${e.cover}` : null, connected: await isConnected(e.folder),
     }))),
   });
   // Only a finished scan can be counted, and only for the event it belongs to.
@@ -183,6 +189,20 @@ async function start() {
     if (now.left === event.left && now.total === event.total) return;
     try { events.set(event.folder, now); } catch (err) { console.error(`Progress was not saved: ${err.message}`); }
   }
+  /** Keep a small picture of the open event for the home page, also for when its drive is away. */
+  async function updateCover() {
+    const event = events.current;
+    if (!scanned || !event || library.root !== event.folder) return;
+    for (const photo of library.covers()) {
+      const cover = `${photo.id}-${photo.key}`;
+      if (event.cover === cover) return;
+      try {
+        await fsp.copyFile(await renders.get(photo, 'thumb'), path.join(coverDir, coverName(event.folder)));
+        if (events.list.includes(event)) events.set(event.folder, { cover });
+        return;
+      } catch { /* damaged or gone: try the next */ }
+    }
+  }
   const counted = async (work) => { try { return await work(); } finally { noteProgress(); } };
   function openEvent(folder) {
     if (folder === events.current?.folder) return;
@@ -191,7 +211,8 @@ async function start() {
     library.history = [];
   }
 
-  ipcMain.handle('events', eventList);
+  // A folder given on the command line is shown at once, instead of the home page.
+  ipcMain.handle('events', async () => { await updateCover(); return { ...await eventList(), direct: Boolean(arg) }; });
   ipcMain.handle('add-event', async () => {
     refuseWhileWorking();
     const near = events.current && path.dirname(events.current.folder);
@@ -202,14 +223,16 @@ async function start() {
     if (result.canceled || !result.filePaths.length) return null;
     const [first] = result.filePaths.map((f) => events.add(f));
     openEvent(first.folder);
+    events.set(first.folder, { opened: Date.now() });
     return eventList();
   });
-  ipcMain.handle('open-event', (_e, folder) => { refuseWhileWorking(); openEvent(folder); return eventList(); });
+  ipcMain.handle('open-event', (_e, folder) => { refuseWhileWorking(); openEvent(folder); events.set(folder, { opened: Date.now() }); return eventList(); });
   ipcMain.handle('rename-event', (_e, folder, name) => { events.rename(folder, name); return eventList(); });
   ipcMain.handle('remove-event', (_e, folder) => {
     refuseWhileWorking();
     if (folder === events.current?.folder) { scanned = false; library.history = []; }
     events.remove(folder);
+    fs.rmSync(path.join(coverDir, coverName(folder)), { force: true });
     return eventList();
   });
 
@@ -224,7 +247,7 @@ async function start() {
     const result = await library.scan(event.folder, (batch) => {
       if (!win.isDestroyed()) win.webContents.send('batch', { token, ...batch });
     });
-    if (result && event === events.current) { scanned = true; noteProgress(); limitCache(); }
+    if (result && event === events.current) { scanned = true; noteProgress(); events.set(event.folder, library.span()); limitCache(); }
     return result;
   });
 

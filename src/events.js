@@ -1,11 +1,13 @@
 'use strict';
 const fs = require('fs/promises');
 const path = require('path');
+const crypto = require('crypto');
 const { setTimeout: sleep } = require('timers/promises');
 
 /**
  * The folders the user works on, one per event, wherever they are. Each is
- * { folder, name, copyFolder?, moveFolder?, left?, total? }, known by its folder.
+ * { folder, name, copyFolder?, moveFolder?, left?, total?, first?, last?, opened?,
+ * cover? }, known by its folder.
  * This is only a list: changing it never touches the folders themselves.
  */
 class Events {
@@ -74,4 +76,7 @@ const isConnected = (folder) => Promise.race([
   sleep(2000, false, { ref: false }),
 ]);
 
-module.exports = { Events, isConnected };
+/** The file name of an event's cover picture, which is also how the window asks for it. */
+const coverName = (folder) => crypto.createHash('sha1').update(folder).digest('hex');
+
+module.exports = { Events, isConnected, coverName };

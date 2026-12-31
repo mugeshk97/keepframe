@@ -58,6 +58,10 @@ On Ubuntu 24.04 and later, Electron's sandbox helper must belong to root. Run th
 
 ## Events
 
+The first time you open Keepframe, a welcome page explains the steps and lets you practise on four pretend photos. You can see it again under **About > How it works**.
+
+After that it opens on **Home**, which shows every event with a picture, its dates and how much is left to decide, the last one you opened first. The picture is one of your favorites once you have some. **Home** at the top of the sidebar brings you back at any time.
+
 Keep each event in its own folder, anywhere on this computer. **Add folder…** puts it in the **Events** list (you can choose several at once), where it stays. Click an event to show only its photos, so marks, search and **Select all** never reach into another.
 
 The list shows how many photos and videos are left to decide in each event, as of the last time it was open. Each event remembers its own folder for copies. The **⋯** beside an event renames it or takes it off the list; neither touches the folder, its photos or their marks. An event on a drive that is not connected stays in the list until the drive is back.

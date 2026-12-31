@@ -1,7 +1,7 @@
 {
   "name": "keepframe",
   "productName": "Keepframe",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "description": "Go through the photos of an event and keep the best, including iPhone HEIC",
   "main": "src/main.js",
   "scripts": {

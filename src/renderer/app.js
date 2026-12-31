@@ -458,9 +458,19 @@ api.onHashes((list) => {
 });
 
 // ---------- events ----------
-/** Take over the list from the main process and, if another event is open now, show it. */
-function setEvents({ list, current: folder }) {
+/**
+ * Take over the list from the main process and, if another event is open now, show it.
+ * @param open whether this may leave the home page
+ */
+function setEvents({ list, current: folder }, open = false) {
   state.events = list;
+  if (!list.length || (atHome() && !open)) { // renamed or removed, not opened
+    if (state.folder && !list.some((e) => e.folder === state.folder)) { state.folder = null; scan(); }
+    renderEvents();
+    showHome();
+    return;
+  }
+  hideHome();
   if (folder === state.folder) { renderEvents(); return; }
   state.folder = folder;
   clearFilter();
@@ -502,10 +512,10 @@ function renderEvents() {
   for (const n of old.values()) n.remove();
 }
 /** Run a change to the events, reporting a failure. */
-async function changeEvents(work) {
+async function changeEvents(work, open) {
   try {
     const result = await work();
-    if (result) setEvents(result);
+    if (result) setEvents(result, open);
     return Boolean(result);
   } catch (err) {
     toast(`That did not work: ${message(err)}`);
@@ -513,8 +523,8 @@ async function changeEvents(work) {
   }
 }
 function openEvent(folder) {
-  if (folder === state.folder || waitForFiles()) return;
-  changeEvents(() => api.openEvent(folder));
+  if (folder === state.folder) { hideHome(); return; }
+  if (!waitForFiles()) changeEvents(() => api.openEvent(folder), true);
 }
 async function choose() {
   if (waitForFiles()) return;
@@ -523,7 +533,7 @@ async function choose() {
   const added = await changeEvents(async () => {
     try { result = await api.addEvent(); } finally { state.busy = false; }
     return result;
-  });
+  }, true);
   if (added) $('event-list').querySelector('[aria-pressed=true]')?.scrollIntoView({ block: 'nearest' });
 }
 function editEvent(folder) {
@@ -542,7 +552,8 @@ function editEvent(folder) {
   $('event-name').select();
 }
 api.version().then((version) => { $('about-version').textContent = `Version ${version}`; });
-$('about').onclick = () => $('about-dialog').showModal();
+$('about-hello').onclick = () => { $('about-dialog').close(); showHello(); };
+$('about').onclick = $('home-about').onclick = () => $('about-dialog').showModal();
 $('about-project').onclick = () => api.openProject().catch(() => toast('The project page could not be opened'));
 $('about-notices').onclick = () => api.openNotices().catch(() => toast('The license file could not be opened'));
 // Enter in the name field would otherwise press the first button, which removes.
@@ -550,8 +561,131 @@ $('event-name').onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault()
 // A drive may have been connected or removed while another window was in front.
 async function checkConnected() {
   const { list } = await api.events();
-  for (const e of state.events) e.connected = list.find((n) => n.folder === e.folder)?.connected ?? e.connected;
+  for (const e of state.events) {
+    const now = list.find((n) => n.folder === e.folder);
+    if (now) Object.assign(e, { connected: now.connected, cover: now.cover, first: now.first, last: now.last });
+  }
   renderEvents();
+  if (atHome()) renderHome();
+}
+
+// ---------- home page and welcome page ----------
+// Both lie over the open event, which stays as it was.
+const atHome = () => !$('home').hidden || !$('hello').hidden;
+function showHome() {
+  if (!state.events.length) { $('home').hidden = true; showHello(); return; }
+  $('hello').hidden = true;
+  $('home').inert = false;
+  $('app').inert = true;
+  const opening = $('home').hidden;
+  $('home').hidden = false;
+  renderHome();
+  if (opening) $('home').scrollTop = 0;
+  if (opening || document.activeElement === document.body) $('cards').querySelector('.go')?.focus();
+}
+function goHome() { showHome(); checkConnected().catch(() => {}); } // brings covers up to date
+function hideHome() {
+  if (!atHome()) return;
+  $('home').hidden = $('hello').hidden = true;
+  $('app').inert = $('home').inert = false;
+  if (state.shown.length) select(state.selected);
+}
+
+const fmtShort = fmt({ day: 'numeric', month: 'short', year: 'numeric' });
+const shortRange = new Intl.DateTimeFormat(undefined, { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' });
+const datesOf = (e) => (e.first == null ? '' : dayKey(e.first) === dayKey(e.last) ? fmtShort(e.first) : shortRange.formatRange(e.first, e.last));
+
+function renderHome() {
+  const left = state.events.reduce((n, e) => n + (e.left || 0), 0);
+  $('home-sum').textContent = `${plural(state.events.length, 'event')}${left ? `, ${left.toLocaleString()} left to decide` : state.events.every((e) => e.left === 0) ? ', all decided' : ''}`;
+  const focused = document.activeElement?.closest?.('.card')?.dataset.folder;
+  const more = document.activeElement?.matches?.('.card .more');
+  // The latest first, as that is most likely the one to go on with.
+  const list = [...state.events].sort((a, b) => (b.opened || 0) - (a.opened || 0));
+  $('cards').replaceChildren(...list.map(cardFor));
+  const card = focused && [...$('cards').children].find((c) => c.dataset.folder === focused);
+  if (card) card.querySelector(more ? '.more' : '.go').focus();
+  else if (focused && $('hello').hidden) $('cards').querySelector('.go')?.focus(); // that event was removed
+}
+function cardFor(e) {
+  const card = el('div', e.connected ? 'card' : 'card off');
+  card.dataset.folder = e.folder;
+  const go = el('button', 'go'), cover = el('span', 'cover'), body = el('span', 'body');
+  cover.append(icon('folder'));
+  if (e.cover) {
+    const img = el('img');
+    img.alt = '';
+    img.onerror = () => img.remove();
+    img.src = `photo://media/cover/${e.cover}`;
+    cover.append(img);
+  }
+  const known = e.total !== undefined;
+  const bar = el('span', 'bar'), done = el('i');
+  done.style.width = e.total ? `${100 * (e.total - e.left) / e.total}%` : '0';
+  bar.append(done);
+  body.append(el('b', '', e.name), el('small', '', datesOf(e)), bar, el('span', 'state', !e.connected ? 'Not connected' : !known ? 'Not started'
+    : !e.total ? 'No photos' : !e.left ? `Done, ${e.total.toLocaleString()} decided` : `${e.left.toLocaleString()} of ${e.total.toLocaleString()} left`));
+  go.append(cover, body);
+  go.title = e.folder;
+  go.onclick = () => openEvent(e.folder);
+  const edit = el('button', 'more');
+  edit.append(icon('more'));
+  edit.setAttribute('aria-label', `Edit ${e.name}`);
+  edit.title = 'Rename or remove';
+  edit.onclick = () => editEvent(e.folder);
+  card.append(go, edit);
+  return card;
+}
+
+/** The first page a new user sees, also reached from the About window. */
+function showHello() {
+  $('hello').hidden = false;
+  $('app').inert = true;
+  $('home').inert = true;
+  $('hello-back').hidden = !state.events.length;
+  $('hello-add').textContent = state.events.length ? 'Add an event' : 'Add your first event';
+  startPractice();
+  $('hello').scrollTop = 0;
+  $('hello-add').focus();
+}
+function leaveHello() {
+  $('hello').hidden = true;
+  $('home').inert = false;
+  $('app').inert = !$('home').hidden;
+  if (!$('home').hidden) $('cards').querySelector('.go')?.focus();
+}
+
+// Four pretend photos to practise on: two scenes, each once sharp and once blurred.
+const PRACTICE = [
+  ['sunset', true, 'The boat moved and this one is blurry. Press X to reject it.'],
+  ['sunset', false, 'The same scene, but sharp. Press P to keep it.'],
+  ['forest', false, 'Your turn: keep it or reject it?'],
+  ['forest', true, 'And this one?'],
+];
+const practice = { at: 0, kept: 0 };
+function startPractice() { practice.at = practice.kept = 0; drawPractice(); }
+function drawPractice() {
+  const stage = $('try-stage');
+  const [scene, blurry, text] = PRACTICE[practice.at] || [];
+  stage.querySelector('.result')?.remove();
+  for (const svg of stage.children) {
+    svg.classList.toggle('on', svg.dataset.scene === scene);
+    svg.classList.toggle('blurry', Boolean(blurry));
+  }
+  if (!scene) {
+    const box = el('div', 'result', `${practice.kept} kept, ${PRACTICE.length - practice.kept} rejected`);
+    box.prepend(icon('check'));
+    stage.append(box);
+  }
+  $('try-text').textContent = scene ? `${practice.at + 1} of ${PRACTICE.length}. ${text}` : 'That is all there is to it. Now try it with your own photos.';
+  $('try-keep').hidden = $('try-reject').hidden = !scene;
+  $('try-again').hidden = Boolean(scene);
+}
+function practise(keep) {
+  if (practice.at >= PRACTICE.length) return;
+  practice.at++;
+  if (keep) practice.kept++;
+  drawPractice();
 }
 window.addEventListener('focus', checkConnected);
 
@@ -1151,7 +1285,12 @@ $('s-copy').onclick = () => copyToFolder(selectedPhotos());
 $('v-copy').onclick = () => copyToFolder([current()]);
 $('s-trash').onclick = () => trash(selectedPhotos());
 $('sort').onchange = (e) => { state.sort = e.target.value; $('scroll').scrollTop = 0; refresh(); };
-$('choose').onclick = choose;
+$('choose').onclick = $('home-add').onclick = $('hello-add').onclick = choose;
+$('go-home').onclick = goHome;
+$('hello-back').onclick = leaveHello;
+$('try-keep').onclick = () => practise(true);
+$('try-reject').onclick = () => practise(false);
+$('try-again').onclick = startPractice;
 $('empty').querySelector('button').onclick = (e) => { if (e.target.dataset.act === 'clear') $('f-clear').onclick(); else choose(); };
 let typing;
 $('f-text').oninput = (e) => { clearTimeout(typing); typing = setTimeout(() => setFilter({ text: e.target.value }), 120); };
@@ -1190,6 +1329,13 @@ new ResizeObserver(() => { if (viewing() && viewer.actual) placeActual($('full')
 
 document.addEventListener('keydown', (e) => {
   if (document.querySelector('dialog[open]')) return; // it handles its own keys
+  if (atHome()) { // the photos below must not react
+    if ($('hello').hidden || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+    const key = e.key.toLowerCase();
+    if (key === 'p' || key === 'x') practise(key === 'p');
+    if (key === 'escape' && state.events.length) leaveHello();
+    return;
+  }
   if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && !e.target.matches('input')) {
     e.preventDefault();
     if (!e.repeat) undo();
@@ -1249,5 +1395,6 @@ document.addEventListener('keydown', (e) => {
 (async () => {
   const events = await api.events();
   state.events = events.list;
-  if (events.current) setEvents(events); else refresh();
+  refresh();
+  if (events.direct && events.current) setEvents(events, true); else showHome();
 })();
