@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src photo:; media-src photo:; style-src 'self' 'unsafe-inline'; script-src 'self'">
+<title>Photo Viewer</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<svg hidden>
+  <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 20.5 4.2 12.9a5 5 0 0 1 7.1-7.1l.7.7.7-.7a5 5 0 0 1 7.1 7.1z"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z"/></symbol>
+  <symbol id="i-live" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="6.2"/><circle cx="12" cy="12" r="9.4" stroke-dasharray="1 3"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><path d="M3 6h6l2 2h10v11H3zM12 10.5v6M9 13.5h6"/></symbol>
+  <symbol id="i-compare" viewBox="0 0 24 24"><path d="M3 5h8v14H3zM13 5h8v14h-8z"/></symbol>
+  <symbol id="i-stack" viewBox="0 0 24 24"><path d="M4 8h12v12H4zM8 4h12v12"/></symbol>
+  <symbol id="i-reject" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8.5 8.5 7 7M15.5 8.5l-7 7"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m6 12.5 4 4 8-9"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.6v.1"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M5 5l14 14M19 5 5 19"/></symbol>
+  <symbol id="i-prev" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></symbol>
+  <symbol id="i-next" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 6h6l2 2h10v11H3z"/></symbol>
+</svg>
+
+<div id="app">
+  <aside>
+    <nav aria-label="Library">
+      <button class="side" data-view="all">All <span></span></button>
+      <button class="side" data-view="videos">Videos <span></span></button>
+      <button class="side" data-view="similar">Similar <span></span></button>
+      <button class="side" data-view="undecided">Undecided <span></span></button>
+      <button class="side" data-view="favorites">Favorites <span></span></button>
+      <button class="side" data-view="rejected">Rejected <span></span></button>
+    </nav>
+    <nav id="months" aria-label="Timeline"></nav>
+    <button id="choose" class="side"><svg><use href="#i-folder"/></svg><span id="folder-name">Choose folder…</span></button>
+  </aside>
+  <main>
+    <header id="selection" hidden>
+      <p id="selected-count" role="status"></p>
+      <button id="s-all" class="text">Select all</button>
+      <button id="s-compare" class="text" title="Compare side by side (C)">Compare</button>
+      <button id="s-fav" class="text">Favorite</button>
+      <button id="s-reject" class="text">Reject</button>
+      <button id="s-copy" class="text" title="Copy to folder (M)">Copy to folder…</button>
+      <button id="s-trash" class="danger">Move to trash</button>
+      <button id="s-clear" class="text">Clear selection</button>
+    </header>
+    <header id="toolbar">
+      <p id="status" role="status"></p>
+      <button id="select-all" class="text" title="Select all (Ctrl+A)">Select all</button>
+      <button id="rescan" class="text">Rescan</button>
+      <label>Sort by
+        <select id="sort">
+          <option value="new">Newest first</option>
+          <option value="old">Oldest first</option>
+          <option value="camera">Camera</option>
+          <option value="size">Largest file</option>
+          <option value="name">File name</option>
+        </select>
+      </label>
+    </header>
+    <div id="filters" role="search">
+      <input id="f-text" type="search" placeholder="Search file names" aria-label="Search file names" title="Search file names (Ctrl+F)">
+      <label>From <input id="f-from" type="date" max="9999-12-31"></label>
+      <label>To <input id="f-to" type="date" max="9999-12-31"></label>
+      <select id="f-camera" aria-label="Camera"></select>
+      <button id="f-clear" class="text" hidden>Clear filters</button>
+    </div>
+    <div id="scroll"><div id="grid"></div></div>
+    <div id="empty" hidden><h1></h1><p></p><button class="primary">Choose folder</button></div>
+  </main>
+</div>
+
+<section id="viewer" role="dialog" aria-modal="true" aria-label="Photo" hidden>
+  <div id="left">
+  <div id="stage">
+    <img id="low" alt="" draggable="false"><img id="full" alt="" draggable="false">
+    <video id="video" controls loop muted playsinline controlslist="nodownload noremoteplayback" disablepictureinpicture hidden></video>
+    <p id="stage-msg" hidden></p>
+    <button id="prev" class="icon nav" aria-label="Previous photo"><svg><use href="#i-prev"/></svg></button>
+    <button id="next" class="icon nav" aria-label="Next photo"><svg><use href="#i-next"/></svg></button>
+    <div id="bar">
+      <button id="close" class="icon" aria-label="Close" title="Close (Esc)"><svg><use href="#i-close"/></svg></button>
+      <p id="caption"></p>
+      <button id="v-actual" class="icon wide" aria-label="Actual size" title="Actual size, 100% (Z)">1:1</button>
+      <button id="v-compare" class="icon" aria-label="Compare" title="Compare similar photos (C)"><svg><use href="#i-compare"/></svg></button>
+      <button id="v-live" class="icon" aria-label="Play Live Photo" title="Play Live Photo (L)"><svg><use href="#i-live"/></svg></button>
+      <button id="v-fav" class="icon" aria-label="Favorite" title="Favorite (P favorites and moves on)"><svg><use href="#i-heart"/></svg></button>
+      <button id="v-reject" class="icon" aria-label="Reject" title="Reject (X rejects and moves on)"><svg><use href="#i-reject"/></svg></button>
+      <button id="v-info" class="icon" aria-label="Details" title="Details (I)"><svg><use href="#i-info"/></svg></button>
+      <button id="v-folder" class="icon" aria-label="Show in folder" title="Show in folder"><svg><use href="#i-folder"/></svg></button>
+      <button id="v-copy" class="icon" aria-label="Copy to folder" title="Copy to folder (M)"><svg><use href="#i-copy"/></svg></button>
+      <button id="v-trash" class="icon" aria-label="Move to trash" title="Move to trash (Delete)"><svg><use href="#i-trash"/></svg></button>
+    </div>
+  </div>
+  <div id="strip" role="group" aria-label="Previous and next photos"></div>
+  </div>
+  <aside id="info" aria-label="Photo details">
+    <dl id="key"></dl>
+    <h2>All metadata</h2>
+    <input id="tag-filter" type="search" placeholder="Filter metadata" aria-label="Filter metadata">
+    <div id="tags"></div>
+  </aside>
+</section>
+
+<section id="compare" role="dialog" aria-modal="true" aria-label="Compare photos" hidden>
+  <header>
+    <button id="c-close" class="icon" aria-label="Close" title="Close (Esc)"><svg><use href="#i-close"/></svg></button>
+    <p id="c-title" role="status"></p>
+    <p class="keys">1–4 choose, B keep best, X reject, Z 100%, Ctrl+Z undo</p>
+    <button id="c-actual" class="icon wide" aria-label="Actual size" title="Actual size, 100% (Z)">1:1</button>
+  </header>
+  <div id="panes"></div>
+</section>
+
+<dialog id="confirm" aria-labelledby="confirm-title">
+  <h2 id="confirm-title"></h2>
+  <p id="confirm-name"></p>
+  <form method="dialog"><button value="no" class="text">Cancel</button><button value="yes" class="danger">Move to trash</button></form>
+</dialog>
+<div id="toast" role="alert" hidden></div>
+<script src="../similar.js"></script>
+<script src="../filter.js"></script>
+<script src="app.js"></script>
+<script src="compare.js"></script>
+</body>
+</html>

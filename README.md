@@ -1,0 +1,66 @@
+# Photo Viewer
+
+A desktop timeline for a folder of photos, including iPhone HEIC.
+
+    npm install
+    npm start                      # choose a folder in the app
+    npm start -- /path/to/photos   # or open one directly
+
+On Ubuntu 24.04 and later, Electron's sandbox helper must belong to root. Run this once after each `npm install` that downloads Electron:
+
+    sudo chown root:root node_modules/electron/dist/chrome-sandbox
+    sudo chmod 4755 node_modules/electron/dist/chrome-sandbox
+
+**Formats:** HEIC/HEIF, JPEG, PNG, WebP, GIF, AVIF, BMP, TIFF, and RAW (DNG, CR2, CR3, NEF, ARW and others, through their embedded preview). Videos: MOV, MP4, M4V, WebM, MKV, AVI, 3GP, MTS, MPEG and WMV.
+
+**Videos:** played directly when possible. Others, such as iPhone HEVC, play from a temporary copy that is made while you watch and kept in the app's cache (HDR shown as SDR; 4K and HDR at 720p; above 35 fps at 30 fps). Originals are untouched. The next video is prepared in the background. This uses the ffmpeg program downloaded by `ffmpeg-static`; npm may hold back that download until you run `npm install-scripts approve ffmpeg-static` and install again.
+
+**Live Photos:** a photo and clip carrying the same Apple identifier appear as one photo. Trashing the photo also trashes its clip.
+
+**Dates:** the capture date in the photo, then a date in the file name, then the file's modified date. The details panel says when a fallback was used.
+
+## Culling
+
+Open the first photo in **Undecided** and go through them with the keyboard. When you are done, open **Rejected**, choose **Select all**, then **Move to trash**.
+
+| Key | Open photo | Grid |
+|---|---|---|
+| P | Favorite, go to next | Favorite |
+| X | Reject, go to next | Reject |
+| U | Clear mark, go to next | Clear mark |
+| F | Favorite on/off | Favorite on/off |
+| M | Copy to a folder | Copy to a folder |
+| Shift + M | Move to a folder | Move to a folder |
+| B | Keep as best, reject its similar shots, go on | |
+| C | Compare similar shots | Compare |
+| Z | 100% at the mouse, kept while browsing | |
+| Ctrl + Z | Undo a mark or a move | Undo a mark or a move |
+| Delete | Move to trash | Move to trash |
+| Arrows | Previous / next | Move around |
+| Space (grid) | | Select |
+| Shift + arrows or click | | Select a range |
+| Ctrl + click | | Add or remove one |
+| Ctrl + A | | Select all in this view |
+| Ctrl + F | | Search file names |
+| Space | Play / pause a video | |
+| L | Play a Live Photo | |
+| Esc | Close | Clear selection |
+| I, + / - / 0 | Details, zoom | |
+
+**Similar** groups shots of the same scene taken within a minute of each other with the same camera. Photos without a capture date in the file are left out. **Compare** shows up to four at once with linked zoom: 1–4 choose, X rejects and brings in the next, B keeps the best and rejects the rest.
+
+Everything runs on this computer, and the app refuses all web requests.
+
+Undo lasts until the app is closed or another folder is chosen. It cannot bring back trashed photos; restore those from the system trash.
+
+To collect your picks, open **Favorites**, choose **Select all**, then **Copy to folder…**. The originals stay where they are, with their marks. Different files with the same name are kept side by side as `name (1)`, files the folder already has are not copied again, and Live Photo clips go with their photo. Copies start without a mark. Undo does not remove copies.
+
+To move instead, press **Shift + M**. Moved favorites stay favorites, and Ctrl + Z moves them back.
+
+**Search and filters:** the bar above the photos narrows every view by words in the file name, by first and last day, and by camera. The counts on the left, **Select all** and the open photo's previous and next follow it.
+
+Grid keys act on the whole selection when there is one. Rejecting only marks a photo; nothing moves until you trash it.
+
+Originals are never edited. Delete uses the system trash after a confirmation. Favorites and rejects are saved immediately in the app's data folder (`~/.config/Photo Viewer` on Linux), by file path, size and modified date. Moving, renaming or editing a photo outside the app therefore clears its mark, and a different photo that later gets the same name starts undecided.
+
+Run the tests with `npm test`.

@@ -1,0 +1,166 @@
+'use strict';
+// Side-by-side comparison. Uses the helpers defined in app.js.
+const PANES = 4;
+const compare = { list: [], out: new Set(), active: null, zoom: 1, actual: false, u: 0.5, v: 0.5, panes: new Map() };
+const comparing = () => !$('compare').hidden;
+/** Photos still in the running, of which the first four are on screen. */
+const contenders = () => compare.list.filter((p) => !compare.out.has(p.id));
+
+function openCompare(photos) {
+  const list = photos.filter((p) => !p.video);
+  if (list.length < 2) { toast('Choose at least two photos to compare'); return; }
+  // Leave out photos already rejected, unless that would leave nothing to compare.
+  const open = list.filter((p) => !p.rejected);
+  Object.assign(compare, {
+    list, out: new Set(open.length >= 2 ? list.filter((p) => p.rejected).map((p) => p.id) : []),
+    zoom: 1, actual: false, u: 0.5, v: 0.5, active: null,
+  });
+  stopVideo();
+  $('compare').hidden = false;
+  $('app').inert = $('viewer').inert = true;
+  renderCompare();
+}
+
+function closeCompare() {
+  $('compare').hidden = true;
+  $('panes').replaceChildren();
+  compare.panes.clear();
+  $('viewer').inert = false;
+  if (viewing()) { show(); $('close').focus({ focusVisible: false }); } else { $('app').inert = false; refreshGrid(); }
+}
+
+function renderCompare() {
+  const left = contenders();
+  const shown = left.slice(0, PANES);
+  if (!shown.some((p) => p.id === compare.active)) compare.active = shown[Math.min(compare.at || 0, shown.length - 1)]?.id ?? null;
+  compare.at = shown.findIndex((p) => p.id === compare.active);
+  const wanted = new Set(shown.map((p) => p.id));
+  for (const [id, pane] of compare.panes) if (!wanted.has(id)) { pane.remove(); compare.panes.delete(id); }
+  shown.forEach((p, i) => {
+    let pane = compare.panes.get(p.id);
+    if (!pane) { pane = paneFor(p); compare.panes.set(p.id, pane); }
+    if ($('panes').children[i] !== pane) $('panes').insertBefore(pane, $('panes').children[i] || null);
+    pane.classList.toggle('active', p.id === compare.active);
+    pane.querySelector('.name').textContent = `${i + 1}   ${p.name}`;
+    pane.querySelector('.tags').replaceChildren(...[
+      p.favorite && el('span', 'tag fav', 'Favorite'), p.rejected && el('span', 'tag', 'Rejected'),
+    ].filter(Boolean));
+  });
+  $('panes').dataset.count = shown.length;
+  $('c-title').textContent = left.length > PANES ? `Comparing 4 of ${left.length}. Reject one to bring in the next.`
+    : left.length === 1 ? 'One photo left' : `Comparing ${left.length} photos`;
+  $('c-actual').setAttribute('aria-pressed', compare.actual);
+  placePanes();
+}
+
+function paneFor(p) {
+  const pane = el('div', 'pane');
+  const img = el('img');
+  img.alt = p.name;
+  img.draggable = false;
+  img.onload = placePanes;
+  img.src = url(p, 'thumb');
+  const full = new Image();
+  full.onload = () => { img.src = full.src; };
+  full.src = url(p, 'full');
+  const foot = el('div', 'foot');
+  const act = (label, title, fn) => {
+    const b = el('button', 'text', label);
+    b.title = title;
+    b.onclick = () => { compare.active = p.id; fn(p); };
+    return b;
+  };
+  foot.append(el('span', 'name'), el('span', 'tags'), act('Reject', 'Reject (X)', compareReject), act('Keep best', 'Favorite this, reject the others (B)', compareBest));
+  const view = el('div', 'view');
+  view.append(img);
+  view.addEventListener('wheel', (e) => { e.preventDefault(); zoomPanes(view, e, compare.zoom * Math.exp(-e.deltaY / 400)); }, { passive: false });
+  view.ondblclick = (e) => actualPanes(view, e);
+  view.onpointerdown = (e) => {
+    setActive(p.id);
+    view.setPointerCapture(e.pointerId);
+    view.onpointermove = (m) => {
+      const s = shapeOf(view);
+      if (!s) return;
+      compare.u -= m.movementX / (s.w * s.zoom);
+      compare.v -= m.movementY / (s.h * s.zoom);
+      limitCenter(s);
+      placePanes();
+    };
+  };
+  view.onpointerup = view.onpointercancel = () => { view.onpointermove = null; };
+  pane.append(view, foot);
+  return pane;
+}
+function setActive(id) { compare.active = id; renderCompare(); }
+
+// Zoom and position are kept as a point on the picture, so photos of different
+// shapes and sizes stay on the same detail.
+function shapeOf(view) {
+  const img = view.firstChild;
+  const p = compare.list.find((x) => compare.panes.get(x.id)?.firstChild === view);
+  if (!img.naturalWidth || !p) return null;
+  const fit = Math.min(view.clientWidth / img.naturalWidth, view.clientHeight / img.naturalHeight);
+  const pixels = Math.max(img.naturalWidth, p.width); // real size even while the thumbnail is up
+  const actual = Math.max(1, pixels / img.naturalWidth / fit / devicePixelRatio);
+  return { w: img.naturalWidth * fit, h: img.naturalHeight * fit, W: view.clientWidth, H: view.clientHeight, zoom: compare.actual ? actual : compare.zoom };
+}
+function limitCenter({ w, h, W, H, zoom }) {
+  const mx = Math.max(0, (1 - W / (w * zoom)) / 2), my = Math.max(0, (1 - H / (h * zoom)) / 2);
+  compare.u = Math.max(0.5 - mx, Math.min(0.5 + mx, compare.u));
+  compare.v = Math.max(0.5 - my, Math.min(0.5 + my, compare.v));
+}
+function placePanes() {
+  for (const pane of compare.panes.values()) {
+    const view = pane.firstChild;
+    const s = shapeOf(view);
+    if (!s) continue;
+    const mx = Math.max(0, (s.w * s.zoom - s.W) / 2), my = Math.max(0, (s.h * s.zoom - s.H) / 2);
+    const x = Math.max(-mx, Math.min(mx, (0.5 - compare.u) * s.w * s.zoom));
+    const y = Math.max(-my, Math.min(my, (0.5 - compare.v) * s.h * s.zoom));
+    view.firstChild.style.transform = `translate(${x}px,${y}px) scale(${s.zoom})`;
+  }
+}
+/** Zoom every pane, keeping the point under the mouse in place. */
+function zoomPanes(view, e, zoom, actual = false) {
+  const before = shapeOf(view);
+  if (!before) return;
+  const r = view.getBoundingClientRect();
+  const cx = e ? e.clientX - r.left - r.width / 2 : 0, cy = e ? e.clientY - r.top - r.height / 2 : 0;
+  const u = compare.u + cx / (before.w * before.zoom), v = compare.v + cy / (before.h * before.zoom);
+  compare.zoom = Math.max(1, Math.min(40, actual ? 1 : compare.actual ? before.zoom * (zoom / compare.zoom) : zoom));
+  compare.actual = actual;
+  const after = shapeOf(view);
+  compare.u = u - cx / (after.w * after.zoom);
+  compare.v = v - cy / (after.h * after.zoom);
+  limitCenter(after);
+  $('c-actual').setAttribute('aria-pressed', compare.actual);
+  placePanes();
+}
+function actualPanes(view = compare.panes.get(compare.active)?.firstChild, e = null) {
+  if (view) zoomPanes(view, e, 1, !compare.actual && compare.zoom === 1);
+}
+
+const activePhoto = () => compare.list.find((p) => p.id === compare.active);
+async function compareReject(p) {
+  if (contenders().length < 2) { toast('This is the last photo left. Press B to keep it.'); return; }
+  if (await setMark([p], 'rejected')) { compare.out.add(p.id); renderCompare(); }
+}
+async function compareBest(p) { if (await keepBest(p, compare.list)) closeCompare(); }
+
+function compareKey(key) {
+  const shown = contenders().slice(0, PANES);
+  const go = (by) => setActive(shown[(compare.at + by + shown.length) % shown.length].id);
+  const p = activePhoto();
+  const actions = {
+    Escape: closeCompare, c: closeCompare, ArrowLeft: () => go(-1), ArrowRight: () => go(1), z: () => actualPanes(),
+    x: () => compareReject(p), b: () => compareBest(p), p: () => setMark([p], 'favorite'), f: () => toggleMark([p], 'favorite'), u: () => setMark([p], null),
+    '+': () => zoomPanes(compare.panes.get(p.id).firstChild, null, compare.zoom * 1.4), '-': () => zoomPanes(compare.panes.get(p.id).firstChild, null, compare.zoom / 1.4),
+    0: () => zoomPanes(compare.panes.get(p.id).firstChild, null, 1),
+  };
+  actions['='] = actions['+'];
+  shown.forEach((q, i) => { actions[i + 1] = () => setActive(q.id); });
+  return actions[key];
+}
+$('c-close').onclick = closeCompare;
+$('c-actual').onclick = () => actualPanes();
+new ResizeObserver(() => { if (comparing()) placePanes(); }).observe($('panes'));
