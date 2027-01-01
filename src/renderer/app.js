@@ -263,7 +263,7 @@ function placeCell(b, p, index, col, y) {
       t.title = title;
       box.append(t);
     }
-    if (box.children.length) b.append(box);
+    if (box.children.length) { box.prepend(' '); b.append(box); } // or it would be one word with the badge
   }
   const mark = p.favorite ? 'heart' : p.rejected ? 'reject' : '';
   if (b.dataset.mark !== mark) {
