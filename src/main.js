@@ -149,7 +149,12 @@ async function start() {
   });
   win.once('ready-to-show', () => win.show());
   // Without a menu, making everything larger or smaller needs its own keys.
-  win.webContents.on('before-input-event', (e, { type, key, control, meta, alt }) => {
+  win.webContents.on('before-input-event', (e, { type, key, control, meta, alt, isAutoRepeat }) => {
+    if (type === 'keyDown' && key === 'F11') {
+      e.preventDefault();
+      if (!isAutoRepeat) win.setFullScreen(!win.isFullScreen());
+      return;
+    }
     if (type !== 'keyDown' || !(control || meta) || alt) return;
     const { zoomFactor: now } = win.webContents;
     const next = key === '+' || key === '=' ? now * 1.1 : key === '-' ? now / 1.1 : key === '0' ? 1 : null;
@@ -157,6 +162,8 @@ async function start() {
     e.preventDefault();
     win.webContents.zoomFactor = Math.min(2, Math.max(0.7, next));
   });
+  // The desktop can change this too, so the page follows the window and not the key.
+  for (const [event, full] of [['enter-full-screen', true], ['leave-full-screen', false]]) win.on(event, () => win.webContents.send('full-screen', full));
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', (e) => e.preventDefault());
   app.on('second-instance', () => { if (win.isMinimized()) win.restore(); win.focus(); });
@@ -236,6 +243,43 @@ async function start() {
     return eventList();
   });
   ipcMain.handle('open-event', (_e, folder) => { refuseWhileWorking(); openEvent(folder); events.set(folder, { opened: Date.now() }); return eventList(); });
+  // The folder was moved or renamed: find it again and bring its marks along.
+  ipcMain.handle('locate-event', async (_e, folder) => {
+    refuseWhileWorking();
+    const event = events.get(folder);
+    let near = path.dirname(folder);
+    while (!fs.existsSync(near) && near !== path.dirname(near)) near = path.dirname(near);
+    const choice = await dialog.showOpenDialog(win, {
+      title: `Where is “${event.name}” now?`, buttonLabel: 'Use this folder', properties: ['openDirectory'], defaultPath: near,
+    });
+    if (choice.canceled || !choice.filePaths.length) return null;
+    const to = path.resolve(choice.filePaths[0]);
+    return exclusive(async () => {
+      events.checkFree(folder, to);
+      const { known, moves } = to === folder ? { known: 0, moves: [] } : await library.findMoved(folder, to);
+      if (known && !moves.length) throw new Error(`none of this event's photos are in “${path.basename(to) || to}”. Choose the event's own folder, not the one around it`);
+      if (moves.length < known) {
+        const { response } = await dialog.showMessageBox(win, {
+          type: 'question', buttons: ['Cancel', 'Use this folder'], defaultId: 0, cancelId: 0, noLink: true,
+          message: `Only ${moves.length.toLocaleString()} of ${known.toLocaleString()} files were found`,
+          detail: `The others are not in “${path.basename(to) || to}”, or they were changed. Their marks will not come along. If this is only a copy of some of the photos, cancel and choose the folder that has them all.`,
+        });
+        if (response !== 1) return null;
+      }
+      library.carry(moves);
+      if (to !== folder) {
+        const [old, now] = [folder, to].map((f) => path.join(coverDir, coverName(f)));
+        try { fs.renameSync(old, now); } catch { /* it had none */ }
+      }
+      events.relocate(folder, to);
+      library.dropMoved(moves);
+      library.close();
+      scanned = false;
+      events.open(to);
+      events.set(to, { opened: Date.now() });
+      return { ...await eventList(), found: moves.length, known };
+    });
+  });
   ipcMain.handle('rename-event', (_e, folder, name) => { events.rename(folder, name); return eventList(); });
   ipcMain.handle('remove-event', (_e, folder) => {
     refuseWhileWorking();
@@ -250,7 +294,7 @@ async function start() {
     if (!event) return null;
     refuseWhileWorking();
     scanned = false;
-    if (!(await isConnected(event.folder))) throw new Error('It may be on a drive that is not connected, or it was moved or renamed. Connect the drive, then choose Rescan.');
+    if (!(await isConnected(event.folder))) throw new Error('It may be on a drive that is not connected, or it was moved or renamed. Connect the drive, then choose Rescan. If it was moved, choose Locate folder.');
     if (event !== events.current) return null; // another event was opened meanwhile
     renders.retry();
     const result = await library.scan(event.folder, (batch) => {
@@ -375,6 +419,7 @@ async function start() {
     stopped, onProgress: (progress) => send('file-progress', progress),
   })));
 
+  ipcMain.handle('set-full-screen', (_e, full) => win.setFullScreen(Boolean(full)));
   ipcMain.handle('version', () => version);
   // The addresses are fixed here, so the window can never choose what is opened.
   ipcMain.handle('open-project', () => shell.openExternal(homepage));

@@ -81,6 +81,20 @@ function pairRaw(items) {
   return items.filter((p) => p !== raw);
 }
 
+/**
+ * Whether the file now at another path is the one that had this key. Some drives round
+ * the modified date. If a copy lost it altogether, the capture date has to be the same:
+ * names repeat, and uncompressed RAW files even share their size.
+ */
+async function isSameFile(key, entry, file, stat, readTags) {
+  const cut = key.lastIndexOf('-');
+  if (Number(key.slice(cut + 1)) !== stat.size) return false;
+  if (Math.abs(Number(key.slice(0, cut)) - stat.mtimeMs) <= 2000) return true;
+  if (!entry || entry.dateSource.startsWith('file')) return false;
+  const now = summarize(await readTags(file), file, stat);
+  return now.time === entry.time && now.dateSource === entry.dateSource && now.camera === entry.camera;
+}
+
 /** The files of a photo that carry its mark. */
 const marked = (p) => (p.raw ? [p, p.raw] : [p]);
 /** Whether two records are the same photo, with the same content. */
@@ -492,6 +506,81 @@ class Library {
     if (picksMoved) this.saveSavedPicks();
     if (moves.length) this.saveAnalysisSoon();
     return still.map((p) => this.view(p));
+  }
+
+  // ---- a folder that was moved or renamed outside the app ----
+  /**
+   * Look in another folder for the files known from this one. Changes nothing.
+   * @returns { known, moves } how many were known, and [{ from, to, was, key }] for those found
+   */
+  async findMoved(from, to) {
+    const prefix = from.endsWith(path.sep) ? from : from + path.sep;
+    // Not only the index: a scan empties it while a drive's folder is there without the drive.
+    const known = new Map();
+    for (const [file, { key }] of this.picks) known.set(file, key);
+    for (const marks of [this.favorites, this.rejected]) for (const [file, key] of marks) if (key) known.set(file, key);
+    for (const [file, { key }] of this.index) known.set(file, key);
+    const files = [...known].filter(([file]) => file.startsWith(prefix));
+    const moves = [];
+    let next = 0;
+    const lane = async () => {
+      while (next < files.length) {
+        const [file, was] = files[next++];
+        const target = path.join(to, file.slice(prefix.length));
+        try {
+          const stat = await fs.stat(target);
+          if (stat.isFile() && await isSameFile(was, this.index.get(file), target, stat, this.readTags)) moves.push({ from: file, to: target, was, key: keyOf(stat) });
+        } catch { /* not there, or unreadable */ }
+      }
+    };
+    await Promise.all(Array.from({ length: 16 }, lane));
+    return { known: files.length, moves };
+  }
+
+  /** Give the found files what was known of them. The old entries stay until dropMoved. */
+  carry(moves) {
+    const favorites = new Map(this.favorites);
+    const rejected = new Map(this.rejected);
+    for (const { from, to, was, key } of moves) {
+      const old = { file: from, key: was };
+      const now = { file: to, key };
+      if (!holds(favorites, now) && !holds(rejected, now)) { // else it was marked there already
+        for (const [marks, before] of [[favorites, this.favorites], [rejected, this.rejected]]) {
+          marks.delete(to);
+          if (holds(before, old)) marks.set(to, key);
+        }
+      }
+      const wrote = this.savedPick(old);
+      if (wrote && !this.savedPick(now)) this.setSavedPick(now, wrote);
+      for (const map of [this.index, this.analysis]) {
+        const entry = map.get(from);
+        if (entry?.key === was && map.get(to)?.key !== key) map.set(to, { ...entry, key });
+      }
+    }
+    this.saveMarks(favorites, rejected);
+    this.saveSavedPicks();
+    this.saveIndex();
+    this.saveAnalysisSoon();
+  }
+
+  /** Forget the old paths, once the event itself is saved with its new folder. */
+  dropMoved(moves) {
+    const without = (map) => { const next = new Map(map); for (const { from } of moves) next.delete(from); return next; };
+    this.saveMarks(without(this.favorites), without(this.rejected));
+    this.picks = without(this.picks);
+    this.index = without(this.index);
+    this.analysis = without(this.analysis);
+    this.saveSavedPicks();
+    this.saveIndex();
+    this.saveAnalysisSoon();
+  }
+
+  /** Let go of the opened folder. A scan or comparison still running stops by itself. */
+  close() {
+    this.scanId++;
+    this.photos = new Map();
+    this.history = [];
+    this.root = null;
   }
 
   /**

@@ -66,6 +66,8 @@ Keep each event in its own folder, anywhere on this computer. **Add folder…** 
 
 The list shows how many photos and videos are left to decide in each event, as of the last time it was open. Each event remembers its own folder for copies. The **⋯** beside an event renames it or takes it off the list; neither touches the folder, its photos or their marks. An event on a drive that is not connected stays in the list until the drive is back.
 
+**If you moved or renamed an event's folder,** open the event and choose **Locate folder…** (also under **⋯**), then show Keepframe where it is now. Favorites, rejects and the event's settings come along. A file is recognized by its place in the folder and its size, together with its modified date or, if a copy lost that, its capture date. If some files are not found, Keepframe says how many and asks before going on. If you already added the folder again as a new event, remove that entry first; marks you made there are kept and win.
+
 ## Culling
 
 Open the first photo in **Undecided** and go through them with the keyboard. When you are done, open **Rejected**, choose **Select all**, then **Move to trash**.
@@ -83,6 +85,8 @@ Open the first photo in **Undecided** and go through them with the keyboard. Whe
 | Z | 100% at the mouse, kept while browsing | |
 | Ctrl + Z | Undo a mark or a move | Undo a mark or a move |
 | Delete | Move to trash | Move to trash |
+| F11 | Full screen on / off | The same |
+| ? | List of shortcuts | The same |
 | Arrows | Previous / next | Move around |
 | Space (grid) | | Select |
 | Shift + arrows or click | | Select a range |
@@ -92,7 +96,7 @@ Open the first photo in **Undecided** and go through them with the keyboard. Whe
 | Ctrl + plus, minus, 0 | Make the whole window larger, smaller or normal | The same |
 | Space | Play / pause a video | |
 | L | Play a Live Photo | |
-| Esc | Close | Clear selection |
+| Esc | Leave full screen, then close | Clear selection |
 | I, + / - / 0 | Details, zoom | |
 
 **Similar** groups shots of the same scene taken within a minute of each other with the same camera. Photos without a capture date in the file are left out. **Compare** shows up to four at once with linked zoom: 1–4 choose, X rejects and brings in the next, B keeps the best and rejects the rest.
@@ -115,11 +119,13 @@ This follows how these apps describe or implement reading `.xmp` files, but has 
 
 **Search and filters:** the bar above the photos narrows every view by words in the file name, by first and last day, and by camera. The counts on the left, **Select all** and the open photo's previous and next follow it.
 
+**Full screen** (F11, or the button above an open photo) leaves only the photo on the screen, with a small heart or cross in the corner once it is marked. Move the mouse to bring the buttons back. All keys keep working, and **I** still shows the details.
+
 Grid keys act on the whole selection when there is one. Rejecting only marks a photo; nothing moves until you trash it.
 
 A file that changed after the folder was read is not trashed; use **Rescan** and look at it again. **Rescan** also retries photos that could not be displayed.
 
-Originals are never edited. Delete uses the system trash after a confirmation. Favorites and rejects are saved immediately in the app's data folder (on Linux `~/.config/Keepframe`, or `~/.config/Photo Viewer` if you used the app under its earlier name), by file path, size and modified date. Moving, renaming or editing a photo outside the app therefore clears its mark, and a different photo that later gets the same name starts undecided.
+Originals are never edited. Delete uses the system trash after a confirmation. Favorites and rejects are saved immediately in the app's data folder (on Linux `~/.config/Keepframe`, or `~/.config/Photo Viewer` if you used the app under its earlier name), by file path, size and modified date. Moving, renaming or editing a single photo outside the app therefore clears its mark (for a whole event folder, use **Locate folder…**), and a different photo that later gets the same name starts undecided.
 
 What a scan has read is saved every 15 seconds, so closing the app during a long first scan does not start it over. Thumbnails are limited to about 2 GB and full-size copies and converted videos to about 3 GB; those unused for longest go first.
 

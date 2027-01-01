@@ -26,6 +26,8 @@
   <symbol id="i-close" viewBox="0 0 24 24"><path d="M5 5l14 14M19 5 5 19"/></symbol>
   <symbol id="i-prev" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></symbol>
   <symbol id="i-next" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+  <symbol id="i-full" viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></symbol>
+  <symbol id="i-keys" viewBox="0 0 24 24"><path d="M3 6h18v12H3zM7 10v.1M11 10v.1M15 10v.1M17.5 10v.1M8 14h8"/></symbol>
   <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 6h6l2 2h10v11H3z"/></symbol>
 </svg>
 
@@ -47,6 +49,7 @@
       <button class="side" data-view="rejected">Rejected <span></span></button>
     </nav>
     <nav id="months" aria-label="Timeline"></nav>
+    <button id="keys" class="side" title="Keyboard shortcuts (?)"><svg aria-hidden="true"><use href="#i-keys"/></svg>Shortcuts</button>
     <button id="about" class="side"><svg aria-hidden="true"><use href="#i-info"/></svg>About Keepframe</button>
   </aside>
   <main>
@@ -132,6 +135,7 @@
     <video id="video" controls loop muted playsinline controlslist="nodownload noremoteplayback" disablepictureinpicture hidden></video>
     <p id="stage-msg" hidden></p>
     <p id="stage-note" class="note" role="status" hidden></p>
+    <span id="stage-mark" aria-hidden="true"></span>
     <button id="prev" class="icon nav" aria-label="Previous photo"><svg aria-hidden="true"><use href="#i-prev"/></svg></button>
     <button id="next" class="icon nav" aria-label="Next photo"><svg aria-hidden="true"><use href="#i-next"/></svg></button>
     <div id="bar">
@@ -143,6 +147,7 @@
       <button id="v-fav" class="icon" aria-label="Favorite" title="Favorite (P favorites and moves on)"><svg aria-hidden="true"><use href="#i-heart"/></svg></button>
       <button id="v-reject" class="icon" aria-label="Reject" title="Reject (X rejects and moves on)"><svg aria-hidden="true"><use href="#i-reject"/></svg></button>
       <button id="v-info" class="icon" aria-label="Details" title="Details (I)"><svg aria-hidden="true"><use href="#i-info"/></svg></button>
+      <button id="v-full" class="icon" aria-label="Full screen" title="Full screen (F11)"><svg aria-hidden="true"><use href="#i-full"/></svg></button>
       <button id="v-folder" class="icon" aria-label="Show in folder" title="Show in folder"><svg aria-hidden="true"><use href="#i-folder"/></svg></button>
       <button id="v-copy" class="icon" aria-label="Copy to folder" title="Copy to folder (M)"><svg aria-hidden="true"><use href="#i-copy"/></svg></button>
       <button id="v-trash" class="icon" aria-label="Move to trash" title="Move to trash (Delete)"><svg aria-hidden="true"><use href="#i-trash"/></svg></button>
@@ -185,6 +190,7 @@
   <form method="dialog">
     <label>Name <input id="event-name" maxlength="100" required></label>
     <p id="event-folder"></p>
+    <p>Moved or renamed it? <button value="locate" class="text" formnovalidate>Locate folder…</button></p>
     <p>Removing an event only takes it off this list. Its folder, photos and marks are kept.</p>
     <div><button value="remove" class="text" formnovalidate>Remove from list</button><button value="cancel" class="text" formnovalidate>Cancel</button><button value="save" class="primary">Save</button></div>
   </form>
@@ -194,7 +200,12 @@
   <h2 id="about-title">Keepframe</h2>
   <p id="about-version"></p>
   <p>Created by Mugesh Kannan K S. Free and open source under the MIT license.</p>
-  <p><button id="about-project" class="text">Project page</button> <button id="about-hello" class="text">How it works</button><button id="about-notices" class="text">Third-party licenses</button></p>
+  <p><button id="about-project" class="text">Project page</button> <button id="about-hello" class="text">How it works</button> <button id="about-keys" class="text">Shortcuts</button> <button id="about-notices" class="text">Third-party licenses</button></p>
+  <form method="dialog"><button class="primary" autofocus>Close</button></form>
+</dialog>
+<dialog id="keys-dialog" aria-labelledby="keys-title">
+  <h2 id="keys-title">Keyboard shortcuts</h2>
+  <div id="keys-list" tabindex="0" role="group" aria-labelledby="keys-title"></div>
   <form method="dialog"><button class="primary" autofocus>Close</button></form>
 </dialog>
 <div id="toast" role="alert" hidden></div>

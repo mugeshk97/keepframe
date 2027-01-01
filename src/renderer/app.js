@@ -381,7 +381,7 @@ function renderStatus() {
   empty.hidden = state.shown.length > 0 || Boolean(s);
   const [title, body, button] = !state.folder
     ? ['Add your first event', 'Choose the folder of an event. You can add as many as you like, from anywhere on this computer. Subfolders are included.', true]
-    : state.error ? ['This event could not be opened', state.error, false]
+    : state.error ? ['This event could not be opened', state.error, true]
       : state.photos.size && filtering() ? ['Nothing found', `No ${{ all: 'photos or videos', undecided: 'undecided photos', similar: 'similar photos' }[state.view] || (state.view === 'videos' ? 'videos' : `${state.view} in this folder`)} match these filters.`, true]
       : state.photos.size && state.view !== 'all' ? {
         videos: ['No videos', 'This folder and its subfolders contain only photos.', false],
@@ -396,8 +396,8 @@ function renderStatus() {
   empty.querySelector('p').textContent = body;
   const act = empty.querySelector('button');
   act.hidden = !button;
-  act.dataset.act = state.photos.size && filtering() ? 'clear' : 'choose';
-  act.textContent = act.dataset.act === 'clear' ? 'Clear filters' : 'Add folder';
+  act.dataset.act = state.folder && state.error ? 'locate' : state.photos.size && filtering() ? 'clear' : 'choose';
+  act.textContent = { locate: 'Locate folder…', clear: 'Clear filters', choose: 'Add folder' }[act.dataset.act];
 }
 
 /** True, with a message, while files are being moved or copied: rescanning then would show a half-done state. */
@@ -519,7 +519,7 @@ function renderEvents() {
     go.classList.toggle('off', !e.connected);
     setCurrent(go, e === open);
     more.setAttribute('aria-label', `Edit ${e.name}`);
-    more.title = 'Rename or remove';
+    more.title = 'Rename, locate or remove';
   });
   for (const n of old.values()) n.remove();
 }
@@ -548,6 +548,21 @@ async function choose() {
   }, true);
   if (added) $('event-list').querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest' });
 }
+/** Point an event to where its folder is now, and open it there. */
+async function locateEvent(folder) {
+  if (waitForFiles()) return;
+  state.busy = true; // the folder window is open
+  let result;
+  await changeEvents(async () => {
+    try { result = await api.locateEvent(folder); } finally { state.busy = false; }
+    if (result && result.current === state.folder) state.folder = null; // the same path: read it again
+    return result;
+  }, true);
+  if (!result) return;
+  const { name } = result.list.find((e) => e.folder === result.current);
+  toast(result.found < result.known ? `${name} was found, with ${result.found.toLocaleString()} of its ${result.known.toLocaleString()} files. Their marks came along.`
+    : `${name} was found.${result.known ? ' Its marks came along.' : ''}`);
+}
 function editEvent(folder) {
   const event = state.events.find((e) => e.folder === folder);
   const dialog = $('event-dialog');
@@ -556,6 +571,7 @@ function editEvent(folder) {
   dialog.returnValue = 'cancel';
   dialog.onclose = async () => {
     if (dialog.returnValue === 'save') changeEvents(() => api.renameEvent(folder, $('event-name').value));
+    if (dialog.returnValue === 'locate') locateEvent(folder);
     if (dialog.returnValue === 'remove' && !waitForFiles() && await changeEvents(() => api.removeEvent(folder))) {
       toast(`${event.name} was taken off the list. Its photos were not touched.`);
     }
@@ -646,7 +662,7 @@ function cardFor(e) {
   const edit = el('button', 'more');
   edit.append(icon('more'));
   edit.setAttribute('aria-label', `Edit ${e.name}`);
-  edit.title = 'Rename or remove';
+  edit.title = 'Rename, locate or remove';
   edit.onclick = () => editEvent(e.folder);
   card.append(go, edit);
   return card;
@@ -724,6 +740,7 @@ function openViewer(index) {
   viewer.at = index;
   $('viewer').hidden = false;
   $('app').inert = true;
+  wake();
   show();
   $('close').focus({ focusVisible: false });
 }
@@ -745,6 +762,28 @@ function step(by) {
   viewer.at = to;
   show();
 }
+
+// ---------- full screen ----------
+// Only the photo is left on screen: the bar and the arrows go away until the mouse moves.
+const IDLE = 2500;
+let fullScreen = false, idleTimer = null;
+function wake() {
+  clearTimeout(idleTimer);
+  $('viewer').classList.remove('idle');
+  if (fullScreen) idleTimer = setTimeout(() => $('viewer').classList.add('idle'), IDLE);
+}
+api.onFullScreen((on) => {
+  if (on === fullScreen) return;
+  fullScreen = on;
+  document.body.classList.toggle('full', on);
+  // Details start hidden but can still be opened; afterwards they are as they were before.
+  if (on) { viewer.infoBefore = viewer.info; viewer.info = false; } else viewer.info = viewer.infoBefore;
+  const label = on ? 'Leave full screen' : 'Full screen';
+  $('v-full').setAttribute('aria-label', label);
+  $('v-full').title = `${label} (F11)`;
+  wake();
+  if (viewing()) { loadInfo(current()); drawStrip(); }
+});
 
 const NO_FULL = 'Full-size image could not be loaded. This is only a small preview, so it looks less sharp than the photo.';
 /** Say so when the photo, or all but its thumbnail, could not be displayed. */
@@ -1071,6 +1110,9 @@ const fromCenter = (e) => {
 function showMark() {
   $('v-fav').setAttribute('aria-pressed', current().favorite);
   $('v-reject').setAttribute('aria-pressed', current().rejected);
+  const mark = current().favorite ? 'heart' : current().rejected ? 'reject' : '';
+  $('stage-mark').className = mark;
+  $('stage-mark').replaceChildren(...(mark ? [icon(mark)] : []));
 }
 
 /** Give photos their marks, as [[photo, mark]]. Resolves false if it could not be saved. */
@@ -1306,7 +1348,10 @@ $('hello-back').onclick = leaveHello;
 $('try-keep').onclick = () => practise(true);
 $('try-reject').onclick = () => practise(false);
 $('try-again').onclick = startPractice;
-$('empty').querySelector('button').onclick = (e) => { if (e.target.dataset.act === 'clear') $('f-clear').onclick(); else choose(); };
+$('empty').querySelector('button').onclick = (e) => {
+  const { act } = e.target.dataset;
+  if (act === 'clear') $('f-clear').onclick(); else if (act === 'locate') locateEvent(state.folder); else choose();
+};
 let typing;
 $('f-text').oninput = (e) => { clearTimeout(typing); typing = setTimeout(() => setFilter({ text: e.target.value }), 120); };
 $('f-text').onkeydown = (e) => { if (e.key === 'Enter') { clearTimeout(typing); setFilter({ text: e.target.value }); select(0); } };
@@ -1325,6 +1370,9 @@ $('v-trash').onclick = () => trash([current()]);
 $('v-live').onclick = toggleLive;
 new ResizeObserver(() => { if (viewing()) drawStrip(); }).observe($('strip'));
 $('v-folder').onclick = () => api.reveal(current().id);
+$('v-full').onclick = () => api.setFullScreen(!fullScreen);
+for (const type of ['pointermove', 'pointerdown', 'wheel']) $('viewer').addEventListener(type, wake, { passive: true });
+$('viewer').addEventListener('keydown', (e) => { if (e.key === 'Tab') wake(); });
 $('v-info').onclick = () => toggleInfo();
 $('tag-filter').oninput = renderTags;
 function toggleInfo() { viewer.info = !viewer.info; loadInfo(current()); }
@@ -1342,9 +1390,45 @@ $('stage').addEventListener('pointermove', (e) => { pointer = e.target.closest('
 $('stage').addEventListener('pointerleave', () => { pointer = null; });
 new ResizeObserver(() => { if (viewing() && viewer.actual) placeActual($('full').naturalWidth || current().width, $('full').naturalHeight || current().height); }).observe($('stage'));
 
+// ---------- list of shortcuts ----------
+// ' ' separates keys pressed together, ' / ' alternatives.
+const SHORTCUTS = [
+  ['Anywhere', [['?', 'Show this list'], ['F11', 'Full screen on or off'], ['Ctrl Z', 'Undo a mark or a move'], ['Ctrl + / − / 0', 'Everything larger, smaller, normal']]],
+  ['Photo', [['P', 'Favorite, go to next'], ['X', 'Reject, go to next'], ['U', 'Clear mark, go to next'], ['F', 'Favorite on or off'], ['B', 'Keep as best, reject its similar shots'],
+    ['C', 'Compare similar shots'], ['← / →', 'Previous, next'], ['Z', 'Actual size, 100%'], ['+ / − / 0', 'Zoom in, out, fit'], ['I', 'Details'], ['L', 'Play a Live Photo'], ['Space', 'Play or pause a video'],
+    ['M', 'Copy to a folder'], ['Shift M', 'Move to a folder'], ['Delete', 'Move to trash'], ['Esc', 'Leave full screen, then close']]],
+  ['Grid', [['P', 'Favorite'], ['X', 'Reject'], ['U', 'Clear mark'], ['F', 'Favorite on or off'], ['Enter', 'Open the photo'], ['C', 'Compare'], ['Space', 'Select'], ['Shift arrows', 'Select a range'], ['Ctrl A', 'Select all in this view'],
+    ['Ctrl F', 'Search file names'], ['M', 'Copy to a folder'], ['Shift M', 'Move to a folder'], ['Delete', 'Move to trash'], ['Esc', 'Clear selection']]],
+  ['Compare', [['1 / 2 / 3 / 4', 'Choose a photo'], ['← / →', 'Choose the one beside it'], ['B', 'Keep the best, reject the rest'], ['X', 'Reject, bring in the next'], ['P', 'Favorite'], ['F', 'Favorite on or off'], ['U', 'Clear mark'], ['Z', 'Actual size, 100%'], ['+ / − / 0', 'Zoom in, out, fit'], ['Esc', 'Close']]],
+];
+$('keys-list').append(...SHORTCUTS.map(([title, rows]) => {
+  const section = el('section'), list = el('dl');
+  for (const [keys, what] of rows) {
+    const row = el('div'), dt = el('dt');
+    keys.split(' / ').forEach((combo, i) => {
+      if (i) dt.append(' ');
+      const group = el('span');
+      combo.split(' ').forEach((k, j) => { if (j) group.append(' '); group.append(el('kbd', '', k)); });
+      dt.append(group);
+    });
+    row.append(dt, el('dd', '', what));
+    list.append(row);
+  }
+  section.append(el('h3', '', title), list);
+  return section;
+}));
+function showKeys() { $('keys-dialog').showModal(); $('keys-list').scrollTop = 0; }
+$('keys').onclick = showKeys;
+$('about-keys').onclick = () => { $('about-dialog').close(); showKeys(); };
+
 document.addEventListener('keydown', (e) => {
+  if (e.key === '?' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat && !e.target.matches('input, select')) {
+    if ($('keys-dialog').open) { $('keys-dialog').close(); return; }
+    if (!document.querySelector('dialog[open]')) { e.preventDefault(); showKeys(); return; }
+  }
   if (document.querySelector('dialog[open]')) return; // it handles its own keys
   if (atHome()) { // the photos below must not react
+    if (e.key === 'Escape' && fullScreen) { api.setFullScreen(false); return; }
     if ($('hello').hidden || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
     const key = e.key.toLowerCase();
     if (key === 'p' || key === 'x') practise(key === 'p');
@@ -1375,7 +1459,7 @@ document.addEventListener('keydown', (e) => {
   else if (viewing()) {
     actions = {
       ...(!e.target.closest('button') || e.target.id === 'close' ? { ' ': togglePlay } : {}),
-      Escape: closeViewer, ArrowLeft: () => step(-1), ArrowRight: () => step(1), i: toggleInfo, l: toggleLive,
+      Escape: () => { if (fullScreen) api.setFullScreen(false); else closeViewer(); }, ArrowLeft: () => step(-1), ArrowRight: () => step(1), i: toggleInfo, l: toggleLive,
       f: () => toggleMark([current()], 'favorite'), Delete: () => trash([current()]), m: () => toFolder([current()]),
       b: best, c: compareCurrent, z: toggleActual,
       p: () => decide('favorite'), x: () => decide('rejected'), u: () => decide(null),
@@ -1392,6 +1476,7 @@ document.addEventListener('keydown', (e) => {
     };
     const targets = many ? selectedPhotos() : onCell ? [state.shown[state.selected]] : [];
     actions = {
+      ...(fullScreen && { Escape: () => api.setFullScreen(false) }),
       ...(many && { Escape: clearSelection, c: () => openCompare(selectedPhotos()) }),
       ...(!many && onCell && { c: () => { const p = state.shown[state.selected]; if (p.group) openCompare(p.group); else toast('Select two or more photos to compare'); } }),
       ...(targets.length && {

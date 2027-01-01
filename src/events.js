@@ -61,6 +61,28 @@ class Events {
     this.set(folder, { name: clean });
   }
 
+  /** Fail if a folder found for one event already belongs to another. */
+  checkFree(folder, to) {
+    const other = this.list.find((e) => e.folder === path.resolve(to) && e.folder !== folder);
+    if (other) throw new Error(`that folder is already in the list as “${other.name}”. Remove that entry first; the marks made there are kept`);
+  }
+
+  /** Follow an event's folder to where it is now. */
+  relocate(folder, to) {
+    const event = this.get(folder);
+    const full = path.resolve(to);
+    this.checkFree(folder, full);
+    if (event.name === (path.basename(folder) || folder)) event.name = path.basename(full) || full;
+    for (const key of ['copyFolder', 'moveFolder']) {
+      const rel = event[key] && path.relative(folder, event[key]);
+      if (rel != null && rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel)) event[key] = path.join(full, rel);
+    }
+    event.folder = full;
+    if (this.settings.folder === folder) this.settings.folder = full;
+    this.save();
+    return event;
+  }
+
   /** Take an event off the list. If it was open, the one after it (or else before) opens. */
   remove(folder) {
     const at = this.list.indexOf(this.get(folder));

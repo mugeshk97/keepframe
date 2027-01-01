@@ -147,7 +147,12 @@ kbd { display:inline-block; min-width:22px; padding:1px 6px; border:1px solid va
 #try-stage .result { display:grid; place-content:center; justify-items:center; height:100%; gap:6px; font-size:20px; font-weight:600; } #try-stage .result svg { width:40px; height:40px; color:var(--accent); }
 #try-text { min-height:2.9em; } #try-keys { display:flex; gap:8px; margin-top:8px; } #try-keys button { display:flex; align-items:center; gap:7px; background:var(--hover); }
 @media (max-width: 860px) { #hello .page { grid-template-columns:minmax(0,1fr); gap:32px; } }
-#about { flex:none; color:var(--dim); }
+#about, #keys { flex:none; color:var(--dim); } #keys { margin-bottom:-12px; }
+#event-dialog p .text { padding:4px 8px; color:var(--text); background:var(--hover); }
+#keys-dialog { width:900px; max-width:calc(100vw - 16px); max-height:calc(100vh - 16px); } #keys-dialog[open] { display:flex; flex-direction:column; }
+#keys-list { flex:1; min-height:0; overflow-y:auto; margin-top:14px; columns:2 340px; column-gap:40px; } #keys-list section { break-inside:avoid; margin-bottom:18px; }
+#keys-list h3 { margin:0 0 6px; font-size:14px; color:var(--accent); } #keys-list dl > div { display:flex; gap:12px; padding:3px 0; }
+#keys-list dt { flex:0 0 136px; } #keys-list dt > span { white-space:nowrap; } #keys-list dd { flex:1; min-width:0; } #keys-dialog form { text-align:right; } #keys-dialog .primary { margin:12px 0 0; }
 #about-dialog { width:360px; text-align:center; } #about-dialog > svg { width:56px; height:56px; margin-bottom:8px; } #about-dialog p { margin-top:8px; color:var(--dim); } #about-dialog .primary { margin:16px 0 0; }
 #toast { position:fixed; left:50%; bottom:24px; transform:translateX(-50%); background:var(--raised); padding:10px 16px; border-radius:var(--r); max-width:80vw; box-shadow:0 6px 24px #0008; }
 
@@ -187,6 +192,13 @@ kbd { display:inline-block; min-width:22px; padding:1px 6px; border:1px solid va
 #caption b { font-weight:600; } #caption span { margin-left:14px; color:#d5d7da; }
 .text, .primary, .danger { white-space:nowrap; }
 
+/* full screen: nothing but the photo, until the mouse moves */
+.full #strip { display:none; }
+#stage-mark { display:none; } .full .idle #stage-mark { display:block; position:absolute; left:16px; top:14px; pointer-events:none; } /* the bar says it otherwise */ .full #stage-mark svg { display:block; width:30px; height:30px; stroke:#0008; stroke-width:1; }
+#stage-mark.heart svg { fill:var(--heart); } .full #stage-mark.reject svg { fill:#1b1c1e; stroke:#fff; stroke-width:1.8; }
+.full #bar, .full .nav { transition:opacity .2s; } .full .idle #stage { cursor:none; }
+.full .idle #bar, .full .idle .nav { opacity:0; }
+
 /* Narrow windows, and larger ones zoomed in */
 @media (max-width: 900px) {
   #app { grid-template-columns:200px minmax(0,1fr); }
@@ -201,7 +213,7 @@ kbd { display:inline-block; min-width:22px; padding:1px 6px; border:1px solid va
 @media (max-width: 640px) {
   #app { grid-template:auto minmax(0,1fr) / minmax(0,1fr); }
   #app > aside { flex-direction:row; gap:4px; padding:4px 8px; border-right:0; border-bottom:1px solid var(--line); overflow-x:auto; }
-  #events, #months, #about { display:none; } #brand { position:absolute; clip-path:inset(50%); }
+  #events, #months, #about, #keys { display:none; } #brand { position:absolute; clip-path:inset(50%); }
   #library { display:flex; } #app > aside .side { width:auto; white-space:nowrap; }
   #app > aside, main header, #filters { scrollbar-width:thin; } #status, #selected-count { white-space:nowrap; }
   main header, #filters { flex-wrap:nowrap; overflow-x:auto; min-height:0; padding:5px 12px; } main header > *, #filters > * { flex:none; }

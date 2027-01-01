@@ -822,3 +822,158 @@ test('an event knows its dates and which photos represent it', async (t) => {
   assert.deepEqual(lib.covers(5).map((p) => path.basename(p.file)), ['b.jpg', 'c.jpg', 'e.jpg', 'a.jpg', 'd.mov']);
   assert.deepEqual(new Library(tmp(t), async () => ({})).span(), { first: null, last: null });
 });
+
+// ---- an event whose folder was moved or renamed ----
+/** An event with a favorite, a reject and an undecided photo, scanned and marked. */
+async function markedEvent(t, tagsOf = () => ({})) {
+  const base = tmp(t), data = tmp(t);
+  const from = path.join(base, 'Trip'), to = path.join(base, 'Trip 2026');
+  fs.mkdirSync(path.join(from, 'day 1'), { recursive: true });
+  for (const f of ['good.jpg', 'day 1/bad.jpg', 'open.jpg']) fs.writeFileSync(path.join(from, f), f);
+  const library = new Library(data, async (f) => tagsOf(path.basename(f), f));
+  await library.scan(from, () => {});
+  const byName = (n) => [...library.photos.values()].find((p) => path.basename(p.file) === n);
+  library.setMark([byName('good.jpg').id], 'favorite');
+  library.setMark([byName('bad.jpg').id], 'rejected');
+  return { base, data, from, to, library, byName };
+}
+async function locate(library, from, to) {
+  const found = await library.findMoved(from, to);
+  library.carry(found.moves);
+  library.dropMoved(found.moves);
+  return found;
+}
+/** The marks a fresh start finds in a folder, by file name. */
+async function marksIn(data, folder, tagsOf = () => ({})) {
+  const library = new Library(data, async (f) => tagsOf(path.basename(f), f));
+  await library.scan(folder, () => {});
+  return Object.fromEntries([...library.photos.values()].map((p) => [path.basename(p.file), library.markOn(p)]));
+}
+const KEPT = { 'good.jpg': 'favorite', 'bad.jpg': 'rejected', 'open.jpg': null };
+const shiftDates = (dir, seconds) => {
+  for (const f of fs.readdirSync(dir, { recursive: true }).map((n) => path.join(dir, n))) {
+    const s = fs.statSync(f);
+    if (s.isFile()) fs.utimesSync(f, s.atimeMs / 1000, s.mtimeMs / 1000 + seconds);
+  }
+};
+
+test('marks follow a renamed folder, without reading the photos again', async (t) => {
+  const { data, from, to, library } = await markedEvent(t);
+  const [photo] = library.photos.values();
+  library.setHash(photo, 'abc');
+  fs.renameSync(from, to);
+  const found = await locate(library, from, to);
+  assert.deepEqual([found.known, found.moves.length], [3, 3]);
+  library.saveAnalysis();
+  assert.ok(![...library.index.keys(), ...library.favorites.keys(), ...library.rejected.keys(), ...library.analysis.keys()].some((f) => f.startsWith(from + path.sep)));
+  let reads = 0;
+  assert.deepEqual(await marksIn(data, to, () => { reads++; return {}; }), KEPT);
+  assert.equal(reads, 0);
+  assert.equal(library.analysis.get(path.join(to, path.relative(from, photo.file))).hash, 'abc');
+});
+
+test('marks follow a folder to a drive that rounds dates', async (t) => {
+  const { data, from, to, library } = await markedEvent(t);
+  fs.renameSync(from, to);
+  shiftDates(to, 1.5);
+  await locate(library, from, to);
+  assert.deepEqual(await marksIn(data, to), KEPT);
+});
+
+test('marks follow copies that lost their dates only if the capture date is the same', async (t) => {
+  const taken = (time) => () => ({ DateTimeOriginal: time });
+  const { data, from, to, library } = await markedEvent(t, taken('2026:05:01 10:00:00'));
+  fs.renameSync(from, to);
+  shiftDates(to, 86400);
+  await locate(library, from, to);
+  assert.deepEqual(await marksIn(data, to, taken('2026:05:01 10:00:00')), KEPT);
+
+  // Uncompressed RAW files are all of one size, so name and size prove nothing.
+  const other = await markedEvent(t, (_n, f) => ({ DateTimeOriginal: f.includes('2026') ? '2026:08:08 08:00:00' : '2026:05:01 10:00:00' }));
+  fs.renameSync(other.from, other.to);
+  shiftDates(other.to, 86400);
+  const found = await other.library.findMoved(other.from, other.to);
+  assert.deepEqual([found.known, found.moves.length], [3, 0]);
+});
+
+test('photos without a capture date are not taken for the same by name and size alone', async (t) => {
+  const { from, to, library } = await markedEvent(t);
+  fs.renameSync(from, to);
+  shiftDates(to, 86400);
+  assert.equal((await library.findMoved(from, to)).moves.length, 0);
+});
+
+test('looking in the wrong folder changes nothing, and photos not found keep their marks', async (t) => {
+  const { base, data, from, to, library } = await markedEvent(t);
+  const before = [...library.favorites, ...library.rejected];
+  assert.deepEqual(await library.findMoved(from, base), { known: 3, moves: [] });
+  assert.deepEqual([...library.favorites, ...library.rejected], before);
+  fs.renameSync(from, to);
+  const aside = path.join(base, 'bad.jpg');
+  fs.renameSync(path.join(to, 'day 1', 'bad.jpg'), aside);
+  const found = await locate(library, from, to);
+  assert.deepEqual([found.known, found.moves.length], [3, 2]);
+  assert.ok(library.rejected.has(path.join(from, 'day 1', 'bad.jpg')));
+  assert.deepEqual(await marksIn(data, to), { 'good.jpg': 'favorite', 'open.jpg': null });
+});
+
+test('marked photos are known even after an empty folder was scanned in their place', async (t) => {
+  const { data, from, to, library } = await markedEvent(t);
+  fs.renameSync(from, to);
+  fs.mkdirSync(from); // as a drive's folder can be while the drive is away
+  await library.scan(from, () => {});
+  assert.equal((await locate(library, from, to)).moves.length, 2);
+  assert.deepEqual(await marksIn(data, to), KEPT);
+});
+
+test('a mark already given in the new folder wins over the one brought along', async (t) => {
+  const { data, from, to, library, byName } = await markedEvent(t);
+  fs.renameSync(from, to);
+  await library.scan(to, () => {});
+  library.setMark([byName('good.jpg').id], 'rejected');
+  await locate(library, from, to);
+  assert.deepEqual(await marksIn(data, to), { ...KEPT, 'good.jpg': 'rejected' });
+  assert.ok(!library.favorites.has(path.join(to, 'good.jpg')));
+});
+
+test('a RAW pair and its saved picks follow, and can still be cleared', async (t) => {
+  const base = tmp(t), data = tmp(t);
+  const from = path.join(base, 'a'), to = path.join(base, 'b');
+  fs.mkdirSync(from);
+  for (const f of ['x.jpg', 'x.cr2']) fs.writeFileSync(path.join(from, f), f);
+  const read = async () => ({ DateTimeOriginal: '2026:05:01 10:00:00' });
+  const library = new Library(data, read);
+  await library.scan(from, () => {});
+  const [pair] = library.photos.values();
+  library.setMark([pair.id], 'rejected');
+  library.setSavedPick(pair.raw, { '.xmp': -1 });
+  library.saveSavedPicks();
+  fs.renameSync(from, to);
+  await locate(library, from, to);
+  const again = new Library(data, read);
+  await again.scan(to, () => {});
+  const [now] = again.photos.values();
+  assert.equal(again.markOn(now), 'rejected');
+  assert.deepEqual(again.savedPick(now.raw), { '.xmp': -1 });
+});
+
+test('an event keeps its settings when its folder is found again', () => {
+  const { Events } = require('../src/events');
+  const settings = {};
+  let saved = 0;
+  const events = new Events(settings, () => { saved++; });
+  const old = path.resolve('/p/Trip'), now = path.resolve('/q/Trip 2026');
+  events.add(old);
+  events.add(path.resolve('/p/Other'));
+  events.open(old);
+  events.set(old, { copyFolder: path.join(old, 'Best'), moveFolder: path.resolve('/p/Trip elsewhere'), left: 4, total: 9 });
+  saved = 0;
+  events.relocate(old, now);
+  assert.equal(saved, 1);
+  assert.deepEqual(events.current, { folder: now, name: 'Trip 2026', copyFolder: path.join(now, 'Best'), moveFolder: path.resolve('/p/Trip elsewhere'), left: 4, total: 9 });
+  events.rename(now, 'Our trip');
+  events.relocate(now, old);
+  assert.equal(events.current.name, 'Our trip');
+  assert.throws(() => events.relocate(old, path.resolve('/p/Other')), /already in the list as “Other”/);
+  assert.equal(events.current.folder, old);
+});
