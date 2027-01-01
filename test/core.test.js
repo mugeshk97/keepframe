@@ -1104,6 +1104,7 @@ test('it gives up when it is not clear who is who', () => {
   assert.deepEqual(facing.match([aFace(0.1, 0.1)], []), [null]);
   const only = aFace(0.7, 0.5, 0.12);
   assert.deepEqual(facing.match([aFace(0.1, 0.1)], [only]), [only]); // one person in each
+  assert.deepEqual(facing.match([aFace(0.1, 0.1)], [aFace(0.12, 0.1, 0.02), only]), [only]); // and a passer-by
 });
 
 test('people who moved are not taken for each other', () => {
@@ -1164,6 +1165,7 @@ test('faces are found with their eyes and sharpness, near, far and turned', asyn
   await Promise.all([
     put('two.jpg', 260, 900, 600),
     sharp(big).blur(5).toFile(path.join(dir, 'soft.jpg')), sharp(big).toFile(path.join(dir, 'clear.jpg')),
+    sharp(big).composite([{ input: { create: { width: 780, height: 780, channels: 3, background: '#808080', noise: { type: 'gaussian', mean: 128, sigma: 20 } } }, blend: 'soft-light' }]).jpeg({ quality: 95 }).toFile(path.join(dir, 'grainy.jpg')),
     sharp(source).rotate(90).withMetadata({ orientation: 8 }).toFile(path.join(dir, 'turned.jpg')),
     sharp({ create: { width: 800, height: 600, channels: 3, background: '#a33', noise: { type: 'gaussian', mean: 120, sigma: 40 } } }).jpeg().toFile(path.join(dir, 'none.jpg')),
   ]);
@@ -1171,6 +1173,7 @@ test('faces are found with their eyes and sharpness, near, far and turned', asyn
   t.after(() => finder.close());
   const find = (name) => finder.find(path.join(dir, name));
   const [[near], [far], [soft], [clear], [turned], none] = [await finder.find(source), await find('two.jpg'), await find('soft.jpg'), await find('clear.jpg'), await find('turned.jpg'), await find('none.jpg')];
+  const [grainy] = await find('grainy.jpg');
   const close = (a, b, by) => assert.ok(Math.abs(a - b) <= by, `${a} is not ${b}`);
   close(near.x + near.w / 2, 130 / 260, 0.03);
   close(near.closed, 0.02, 0.05);
@@ -1178,5 +1181,7 @@ test('faces are found with their eyes and sharpness, near, far and turned', asyn
   close(far.x + far.w / 2, (900 + 130) / 1600, 0.02);
   close(turned.x, near.x, 0.03); // the way it is shown, not the way it is stored
   assert.ok(clear.sharp[2] > 2 * soft.sharp[2], `${clear.sharp} ${soft.sharp}`);
+  assert.deepEqual([...facing.sharper([clear, soft])], [0]);
+  assert.deepEqual([...facing.sharper([clear, grainy])], []); // grain is not sharpness
   assert.deepEqual(none, []);
 });

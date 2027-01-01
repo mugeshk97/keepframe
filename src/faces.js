@@ -77,25 +77,37 @@ function cut({ data, width, height }, { cx, cy, side, angle = 0 }, to, low, high
   return out;
 }
 
+/** Each pixel averaged with its neighbours, all but those at the edge. */
+function smooth(g, n) {
+  const out = Float32Array.from(g);
+  for (let y = 1; y < n - 1; y++) for (let x = 1; x < n - 1; x++) {
+    const i = y * n + x;
+    out[i] = (4 * g[i] + 2 * (g[i - 1] + g[i + 1] + g[i - n] + g[i + n]) + g[i - n - 1] + g[i - n + 1] + g[i + n - 1] + g[i + n + 1]) / 16;
+  }
+  return out;
+}
+
 /**
  * How sharp a face is at a given size, or null when the photo has not that many pixels of it.
  * The fine detail is set against the contrast, so that light does not count as sharpness.
+ * Smoothing comes first, or the grain of a photo taken in the dark would count as detail.
  */
 function sharpness(image, roi, width, size) {
   if (width < size) return null;
   const to = Math.round(roi.side * size / width * 0.62); // the middle: eyes, nose and mouth, without hair
   const px = cut(image, { ...roi, side: roi.side * 0.62 }, to, 0, 1, true);
-  const grey = new Float32Array(to * to);
+  let grey = new Float32Array(to * to);
   let sum = 0;
   for (let i = 0; i < grey.length; i++) { grey[i] = 0.299 * px[i * 3] + 0.587 * px[i * 3 + 1] + 0.114 * px[i * 3 + 2]; sum += grey[i]; }
   const mean = sum / grey.length;
+  grey = smooth(smooth(grey, to), to);
   let detail = 0, contrast = 0;
-  for (let y = 1; y < to - 1; y++) for (let x = 1; x < to - 1; x++) {
+  for (let y = 3; y < to - 3; y++) for (let x = 3; x < to - 3; x++) {
     const i = y * to + x;
     detail += (4 * grey[i] - grey[i - 1] - grey[i + 1] - grey[i - to] - grey[i + to]) ** 2;
     contrast += (grey[i] - mean) ** 2;
   }
-  return Math.round(1e5 * detail / (contrast + 1e-3 * to * to)) / 1e5;
+  return Number((detail / (contrast + 1e-3 * to * to)).toPrecision(4));
 }
 
 const SIZES = [48, 96, 192, 384]; // widths of a face at which its sharpness is measured
@@ -137,7 +149,7 @@ class Faces {
     return best(found);
   }
 
-  /** The 478 points of a face and how closed each eye is, or null when it is not a face after all. */
+  /** The 478 points of a face, how closed each eye is, and how clearly it is a face (above 0.5 it is). */
   async read(image, { x, y, w, h, eyes: [right, left] }) {
     const roi = { cx: x + w / 2, cy: y + h / 2, side: Math.max(w, h) * 1.5, angle: Math.atan2(left.y - right.y, left.x - right.x) };
     const out = await this.mesh(cut(image, roi, MESH, 0, 1, true), [1, MESH, MESH, 3]);
@@ -160,13 +172,16 @@ class Faces {
     const out = [];
     for (const box of boxes) {
       const { presence, points, blink, roi } = await this.read(image, box);
-      if (!(presence >= 0.5)) continue; // a pattern that only resembled one
-      const xs = points.map((p) => p.x), ys = points.map((p) => p.y);
+      // A face turned away or half hidden has no readable points, but its place is known.
+      // When the finder is not sure either, it was a pattern that only resembled one.
+      const whole = presence >= 0.5;
+      if (!whole && box.score < 0.75) continue;
+      const xs = whole ? points.map((p) => p.x) : [box.x, box.x + box.w], ys = whole ? points.map((p) => p.y) : [box.y, box.y + box.h];
       const x = Math.min(...xs), y = Math.min(...ys), w = Math.max(...xs) - x, h = Math.max(...ys) - y;
       // How far the nose is along the line from eye to eye: about half way when seen from the front.
       const a = points[33], b = points[263], n = points[1];
       const turn = ((n.x - a.x) * (b.x - a.x) + (n.y - a.y) * (b.y - a.y)) / ((b.x - a.x) ** 2 + (b.y - a.y) ** 2);
-      const readable = w >= READABLE && turn > 0.2 && turn < 0.8;
+      const readable = whole && w >= READABLE && turn > 0.2 && turn < 0.8;
       const round = (v) => Math.round(v * 1e4) / 1e4;
       out.push({
         x: round(x / image.width), y: round(y / image.height), w: round(w / image.width), h: round(h / image.height),

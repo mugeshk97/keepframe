@@ -425,11 +425,22 @@ async function start() {
     if (!faces || !scanned || faces.file !== path.join(faceDir, coverName(library.root))) return;
     try { faces.save(new Set([...library.photos.values()].map((p) => `${p.id}-${p.key}`))); } catch (err) { console.error(`The faces found were not saved: ${err.message}`); }
   };
+  /** Hand a full-size picture to `use`. HEIC and RAW have to be developed first, which is only kept when asked. */
+  async function withPicture(photo, keep, use) {
+    if (['native', 'converted'].includes(kindOf(photo.file))) return use(photo.file);
+    if (keep || fs.existsSync(renders.pathOf(photo, 'full'))) return use(await renders.get(photo, 'full'));
+    const file = path.join(faceDir, 'picture.tmp'); // one at a time
+    try {
+      await renderPhoto(photo, 'full', file);
+      return await use(file);
+    } finally { await fsp.rm(file, { force: true }); }
+  }
   async function lookForFaces() {
     if (looking) return;
     looking = true;
     let saved = Date.now();
     while ((soon.length || later.length) && !win.isDestroyed()) {
+      const waited = soon.length > 0; // for someone, so the photo will be shown as well
       const { id, key, notes } = soon.shift() ?? later.shift();
       const photo = library.photos.get(id);
       // Another event was opened, or the file has changed.
@@ -438,8 +449,7 @@ async function start() {
       let found = notes.get(name);
       if (!found) {
         try {
-          const plain = ['native', 'converted'].includes(kindOf(photo.file)); // others have to be developed first
-          found = await faceFinder.find(plain ? photo.file : await renders.get(photo, 'full'));
+          found = await withPicture(photo, waited, (file) => faceFinder.find(file));
           notes.set(name, found);
         } catch { found = []; } // a damaged photo simply has none
       }
