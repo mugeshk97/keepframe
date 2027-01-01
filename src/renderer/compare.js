@@ -1,19 +1,20 @@
 'use strict';
 // Side-by-side comparison. Uses the helpers defined in app.js.
 const PANES = 4;
-const compare = { list: [], out: new Set(), active: null, zoom: 1, actual: false, u: 0.5, v: 0.5, panes: new Map() };
+const compare = { list: [], out: new Set(), active: null, zoom: 1, actual: false, u: 0.5, v: 0.5, all: false, panes: new Map() };
 const comparing = () => !$('compare').hidden;
 /** Photos still in the running, of which the first four are on screen. */
 const contenders = () => compare.list.filter((p) => !compare.out.has(p.id));
 
-function openCompare(photos) {
+/** @param all whether keeping the best also rejects the other favorites */
+function openCompare(photos, all = false) {
   const list = photos.filter((p) => !p.video);
   if (list.length < 2) { toast('Choose at least two photos to compare'); return; }
   // Leave out photos already rejected, unless that would leave nothing to compare.
   const open = list.filter((p) => !p.rejected);
   Object.assign(compare, {
     list, out: new Set(open.length >= 2 ? list.filter((p) => p.rejected).map((p) => p.id) : []),
-    zoom: 1, actual: false, u: 0.5, v: 0.5, active: null,
+    zoom: 1, actual: false, u: 0.5, v: 0.5, active: null, all,
   });
   stopVideo();
   $('compare').hidden = false;
@@ -74,7 +75,7 @@ function paneFor(p) {
     b.onclick = () => { compare.active = p.id; fn(p); };
     return b;
   };
-  foot.append(el('span', 'name'), el('span', 'tags'), act('Reject', 'Reject (X)', compareReject), act('Keep best', 'Favorite this, reject the others (B)', compareBest));
+  foot.append(el('span', 'name'), el('span', 'tags'), act('Reject', 'Reject (X)', compareReject), act('Keep best', compare.all ? 'Favorite this, reject the others, favorites too (B)' : 'Favorite this, reject the others (B)', compareBest));
   const view = el('div', 'view');
   view.append(img, note);
   view.addEventListener('wheel', (e) => { e.preventDefault(); zoomPanes(view, e, compare.zoom * Math.exp(-e.deltaY / 400)); }, { passive: false });
@@ -149,7 +150,7 @@ async function compareReject(p) {
   if (contenders().length < 2) { toast('This is the last photo left. Press B to keep it.'); return; }
   if (await setMark([p], 'rejected')) { compare.out.add(p.id); renderCompare(); }
 }
-async function compareBest(p) { if (await keepBest(p, compare.list)) closeCompare(); }
+async function compareBest(p) { if (await keepBest(p, compare.list, compare.all)) closeCompare(); }
 
 function compareKey(key) {
   const shown = contenders().slice(0, PANES);

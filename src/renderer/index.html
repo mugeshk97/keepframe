@@ -18,6 +18,7 @@
   <symbol id="i-more" viewBox="0 0 24 24"><path d="M6 12v.1M12 12v.1M18 12v.1"/></symbol>
   <symbol id="i-copy" viewBox="0 0 24 24"><path d="M3 6h6l2 2h10v11H3zM12 10.5v6M9 13.5h6"/></symbol>
   <symbol id="i-compare" viewBox="0 0 24 24"><path d="M3 5h8v14H3zM13 5h8v14h-8z"/></symbol>
+  <symbol id="i-like" viewBox="0 0 24 24"><path d="M4 15V4h11M8 8h9v4M8 8v9h3M20.5 20.5l-2.6-2.6"/><circle cx="15.5" cy="15.5" r="3.4"/></symbol>
   <symbol id="i-stack" viewBox="0 0 24 24"><path d="M4 8h12v12H4zM8 4h12v12"/></symbol>
   <symbol id="i-reject" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8.5 8.5 7 7M15.5 8.5l-7 7"/></symbol>
   <symbol id="i-check" viewBox="0 0 24 24"><path d="m6 12.5 4 4 8-9"/></symbol>
@@ -47,6 +48,7 @@
       <button class="side" data-view="undecided">Undecided <span></span></button>
       <button class="side" data-view="favorites">Favorites <span></span></button>
       <button class="side" data-view="rejected">Rejected <span></span></button>
+      <button class="side" data-view="check" title="Favorites that look alike, and similar shots where nothing was kept">Check picks <span></span></button>
     </nav>
     <nav id="months" aria-label="Timeline"></nav>
     <button id="keys" class="side" title="Keyboard shortcuts (?)"><svg aria-hidden="true"><use href="#i-keys"/></svg>Shortcuts</button>
@@ -57,6 +59,7 @@
       <p id="selected-count" role="status"></p>
       <button id="s-all" class="text">Select all</button>
       <button id="s-compare" class="text" title="Compare side by side (C)">Compare</button>
+      <button id="s-like" class="text" title="Find photos like this one (S)">Find alike</button>
       <button id="s-fav" class="text">Favorite</button>
       <button id="s-reject" class="text">Reject</button>
       <button id="s-copy" class="text" title="Copy to folder (M)">Copy to folder…</button>
@@ -65,6 +68,7 @@
     </header>
     <header id="toolbar">
       <p id="status" role="status" aria-live="polite"></p>
+      <button id="like-back" class="text" title="Back (Esc)" hidden>Back</button>
       <button id="select-all" class="text" title="Select all (Ctrl+A)">Select all</button>
       <button id="save-picks" class="text" title="Write .xmp files that other photo apps can read" hidden>Save picks…</button>
       <button id="rescan" class="text">Rescan</button>
@@ -143,6 +147,7 @@
       <p id="caption"></p>
       <button id="v-actual" class="icon wide" aria-label="1:1, actual size" title="Actual size, 100% (Z)">1:1</button>
       <button id="v-compare" class="icon" aria-label="Compare" title="Compare similar photos (C)"><svg aria-hidden="true"><use href="#i-compare"/></svg></button>
+      <button id="v-like" class="icon" aria-label="Find photos like this one" title="Find photos like this one (S)"><svg aria-hidden="true"><use href="#i-like"/></svg></button>
       <button id="v-live" class="icon" aria-label="Play Live Photo" title="Play Live Photo (L)"><svg aria-hidden="true"><use href="#i-live"/></svg></button>
       <button id="v-fav" class="icon" aria-label="Favorite" title="Favorite (P favorites and moves on)"><svg aria-hidden="true"><use href="#i-heart"/></svg></button>
       <button id="v-reject" class="icon" aria-label="Reject" title="Reject (X rejects and moves on)"><svg aria-hidden="true"><use href="#i-reject"/></svg></button>

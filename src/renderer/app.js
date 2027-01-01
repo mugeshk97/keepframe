@@ -32,7 +32,8 @@ const fmtLength = (s) => { const t = Math.round(s); const m = Math.floor(t / 60)
   return `${h ? `${h}:${String(m).padStart(2, '0')}` : m}:${String(t % 60).padStart(2, '0')}`; };
 const url = (p, size) => `photo://media/${size}/${p.id}?v=${p.key}`;
 
-const state = { folder: null, events: [], photos: new Map(), shown: [], view: 'all', selection: new Set(), anchor: null, busy: false, sort: 'new', scanning: null, groups: [], skipped: 0, error: null, token: 0, selected: 0 };
+const state = { folder: null, events: [], photos: new Map(), shown: [], view: 'all', selection: new Set(), anchor: null, busy: false, sort: 'new', scanning: null, groups: [], skipped: 0, error: null, token: 0, selected: 0,
+  sets: [], fine: new Set(), like: null, looksLeft: 0, looksOff: false };
 
 // ---------- timeline grid ----------
 const HEAD = 48, GAP = 4;
@@ -54,9 +55,12 @@ const VIEWS = {
   undecided: (p) => !p.favorite && !p.rejected,
   favorites: (p) => p.favorite,
   rejected: (p) => p.rejected,
+  check: (p) => Boolean(p.set),
+  like: (p) => p.near !== undefined,
 };
-// Similar photos are always shown by time, or their groups would fall apart.
-const isTimeline = () => state.view === 'similar' || state.sort === 'new' || state.sort === 'old';
+// Groups keep their own order, or they would fall apart.
+const ORDER = { similar: byGroup, check: (a, b) => a.set.at - b.set.at || a.set.photos.indexOf(a) - b.set.photos.indexOf(b), like: (a, b) => a.near - b.near };
+const isTimeline = () => !['check', 'like'].includes(state.view) && ( state.view === 'similar' || state.sort === 'new' || state.sort === 'old');
 
 const NO_FILTER = { text: '', from: '', to: '', camera: null };
 let filter = { ...NO_FILTER };
@@ -92,11 +96,11 @@ function renderFilters() {
 function refresh() {
   const keep = state.shown[state.selected]?.id;
   const match = filters.matcher(filter);
-  const all = [...state.photos.values()].filter(match || (() => true)); // the counts follow the filter too
   regroup();
+  const all = [...state.photos.values()].filter(match || (() => true)); // the counts follow the filter too
   renderFilters();
   renderEvents();
-  state.shown = all.filter(VIEWS[state.view]).sort(state.view === 'similar' ? byGroup : SORTS[state.sort]);
+  state.shown = all.filter(VIEWS[state.view]).sort(ORDER[state.view] || SORTS[state.sort]);
   const at = state.shown.findIndex((p) => p.id === keep);
   state.selected = at >= 0 ? at : Math.min(state.selected, Math.max(0, state.shown.length - 1));
   // Only photos on show can be selected, so bulk actions never touch hidden ones.
@@ -124,10 +128,24 @@ function regroup() {
   for (const p of all) p.group = null;
   state.groups = similar.groupSimilar(all);
   for (const group of state.groups) for (const p of group) p.group = group;
+  for (const p of all) p.set = p.near = undefined;
+  state.sets = similar.checkPicks(all, state.groups).filter((s) => !state.fine.has(setKey(s)));
+  state.sets.forEach((set, at) => { set.at = at; for (const p of set.photos) p.set = set; });
+  if (state.view !== 'like') return;
+  const like = state.photos.get(state.like.id);
+  if (like?.look) similar.findLike(like, all).forEach((p, i) => { p.near = i; });
+  else state.view = state.like.from; // it is no longer in this event
 }
+/** A set the user is content with stays away until one of its photos changes. */
+const setKey = (s) => `${s.kind} ${s.photos.map((p) => p.id).sort().join(' ')}`;
 
 function groupOf(p) {
   if (state.view === 'similar') return { key: p.group[0].id, label: fmtFull(p.group[0].time) };
+  if (state.view === 'like') return { key: '', label: `Like ${state.photos.get(state.like.id).name}, closest first` };
+  if (state.view === 'check') {
+    const { kind, at, photos } = p.set;
+    return { key: at, set: p.set, label: `${kind === 'same' ? 'Favorites that look alike' : 'Nothing kept'}, ${fmtShort(photos[0].time)}` };
+  }
   if (isTimeline()) return { key: dayKey(p.time), label: fmtDay(p.time) };
   if (state.sort === 'camera') return { key: p.camera, label: p.camera || 'Unknown camera' };
   return { key: '', label: state.sort === 'size' ? 'Largest first' : 'By name' };
@@ -147,7 +165,7 @@ function relayout() {
     const g = groupOf(state.shown[i]);
     let end = i;
     while (end < state.shown.length && groupOf(state.shown[end]).key === g.key) end++;
-    items.push({ y, h: HEAD, label: g.label, count: end - i, start: i });
+    items.push({ y, h: HEAD, label: g.label, set: g.set, count: end - i, start: i });
     y += HEAD;
     for (; i < end; i += cols) {
       items.push({ y, h: cell + GAP, start: i, count: Math.min(cols, end - i) });
@@ -190,10 +208,18 @@ function draw() {
         const pick = el('button', '', 'Select');
         pick.setAttribute('aria-label', `Select ${item.label}`);
         pick.onclick = () => toggleGroup(item);
-        if (state.view === 'similar') {
+        if (state.view === 'similar' || item.set) {
           const go = el('button', '', 'Compare');
-          go.onclick = () => openCompare(state.shown.slice(item.start, item.start + item.count));
-          h.append(el('span', '', countOf(state.shown.slice(item.start, item.start + item.count))), go, pick);
+          // Choosing one of several favorites has to be able to drop the others.
+          go.onclick = () => openCompare(state.shown.slice(item.start, item.start + item.count), Boolean(item.set));
+          h.append(el('span', '', countOf(state.shown.slice(item.start, item.start + item.count))), go);
+          if (item.set) {
+            const fine = el('button', '', 'Fine as it is');
+            fine.title = 'Take this off the list. Nothing is changed.';
+            fine.onclick = () => { state.fine.add(setKey(item.set)); refreshGrid(); };
+            h.append(fine);
+          }
+          h.append(pick);
         } else h.append(el('span', '', countOf(state.shown.slice(item.start, item.start + item.count))), pick);
         h.style.top = `${item.y}px`;
         add(key, h);
@@ -314,6 +340,24 @@ function toggleGroup({ start, count }) {
 function selectAll() { for (const p of state.shown) state.selection.add(p.id); selectionChanged(); }
 function clearSelection() { state.selection.clear(); state.anchor = null; selectionChanged(); }
 const selectedPhotos = () => state.shown.filter((p) => state.selection.has(p.id));
+/** Show everything in this event that looks like one photo. */
+function findLike(p) {
+  if (!p.look) {
+    toast(p.video ? 'This works for photos only' : state.looksOff ? 'Finding photos by their look does not work on this computer' : state.looksLeft || state.scanning ? 'This photo has not been compared yet. Try again in a moment.' : 'This photo could not be compared');
+    return;
+  }
+  if (viewing()) closeViewer();
+  state.like = { id: p.id, from: state.view === 'like' ? state.like.from : state.view };
+  setView('like');
+  if (state.shown.length) select(0);
+}
+/** Return from there to the view it was opened from, and to the photo. */
+function leaveLike() {
+  const { id, from } = state.like;
+  setView(from);
+  const at = state.shown.findIndex((p) => p.id === id);
+  if (state.shown.length) select(Math.max(0, at));
+}
 function setView(view) {
   state.view = view;
   state.selection.clear();
@@ -355,6 +399,9 @@ function renderStatus() {
   if (s) text = s.total ? `Reading ${s.done.toLocaleString()} of ${s.total.toLocaleString()}…` : 'Looking for photos…';
   else if (state.skipped) text += ` (${state.skipped} files or folders could not be read)`;
   if (!s && filtering()) text = `${countOf(state.shown)} found`;
+  if (!s && state.view === 'like') text = state.shown.length > 1 ? `${countOf(state.shown.slice(1))} like this one` : 'Nothing else here looks like this one';
+  if (!s && state.looksLeft && ['like', 'similar', 'check'].includes(state.view)) text += `. Still comparing ${plural(state.looksLeft)}…`;
+  $('like-back').hidden = state.view !== 'like';
   $('status').textContent = state.folder ? text : '';
   $('rescan').hidden = !state.folder;
   $('save-picks').hidden = !state.photos.size || Boolean(s);
@@ -367,13 +414,14 @@ function renderStatus() {
   $('s-all').hidden = n === state.shown.length;
   if (n) {
     const picked = selectedPhotos();
+    $('s-like').hidden = n !== 1 || picked[0]?.video;
     $('s-compare').hidden = picked.filter((p) => !p.video).length < 2;
     $('s-fav').textContent = picked.every((p) => p.favorite) ? 'Remove favorite' : 'Favorite';
     $('s-reject').textContent = picked.every((p) => p.rejected) ? 'Remove reject' : 'Reject';
   }
 
   // Counting up is for the eye only: read aloud, it would never stop.
-  $('status').setAttribute('aria-live', s ? 'off' : 'polite');
+  $('status').setAttribute('aria-live', s || state.looksLeft ? 'off' : 'polite');
   $('scroll').setAttribute('aria-busy', Boolean(s));
   $('loading').hidden = !s || state.shown.length > 0;
 
@@ -382,12 +430,16 @@ function renderStatus() {
   const [title, body, button] = !state.folder
     ? ['Add your first event', 'Choose the folder of an event. You can add as many as you like, from anywhere on this computer. Subfolders are included.', true]
     : state.error ? ['This event could not be opened', state.error, true]
-      : state.photos.size && filtering() ? ['Nothing found', `No ${{ all: 'photos or videos', undecided: 'undecided photos', similar: 'similar photos' }[state.view] || (state.view === 'videos' ? 'videos' : `${state.view} in this folder`)} match these filters.`, true]
+      : state.photos.size && filtering() ? ['Nothing found', `No ${{ all: 'photos or videos', undecided: 'undecided photos', similar: 'similar photos', check: 'photos to check', like: 'photos like this one' }[state.view] || (state.view === 'videos' ? 'videos' : `${state.view} in this folder`)} match these filters.`, true]
       : state.photos.size && state.view !== 'all' ? {
         videos: ['No videos', 'This folder and its subfolders contain only photos.', false],
         similar: ['No similar photos', 'Photos of the same scene taken within a minute of each other appear here.', false],
         undecided: ['Every photo is decided', 'Review the ones you rejected, then move them to the trash.', false],
         favorites: ['No favorites yet', 'Open a photo and press P to keep it and move on. You can then copy your favorites to a folder.', false],
+        check: [...state.photos.values()].some((p) => p.favorite || p.rejected)
+          ? ['Nothing to check', 'No favorites look alike, and something was kept of every group of similar shots that is decided.', false]
+          : ['No picks yet', 'Once you have marked photos, favorites that look alike and groups where nothing was kept appear here.', false],
+        like: ['Nothing found', 'The photo is no longer in this event.', false],
         rejected: ['No rejected photos', 'Open a photo and press X to reject it and move on.', false],
       }[state.view]
         : ['No photos or videos in this folder', 'Neither this folder nor its subfolders contain supported files.', false];
@@ -416,6 +468,7 @@ async function scan() {
   state.selection.clear();
   state.error = null;
   state.skipped = 0;
+  state.looksLeft = 0;
   state.scanning = state.folder ? { done: 0, total: 0 } : null;
   refresh();
   if (!state.folder) return; // the last event was removed
@@ -462,12 +515,22 @@ function refreshInPlace() {
 let hashTimer = null;
 api.onHashes((list) => {
   for (const { id, hash } of list) { const p = state.photos.get(id); if (p) p.hash = hash; }
+  regroupSoon();
+});
+api.onLooks(({ ids, looks, left, off }) => { // `looks` holds those of all ids, one after the other
+  const size = looks.length / ids.length;
+  ids.forEach((id, i) => { const p = state.photos.get(id); if (p) p.look = similar.unpackLook(looks.subarray(i * size, (i + 1) * size)); });
+  state.looksLeft = off ? 0 : left;
+  state.looksOff = off;
+  regroupSoon();
+});
+function regroupSoon() {
   hashTimer ??= setTimeout(() => {
     hashTimer = null;
     if (comparing()) return; // the grid is refreshed when comparing ends
     if (viewing()) { regroup(); showCaption(); } else refreshInPlace();
   }, 700);
-});
+}
 
 // ---------- events ----------
 /**
@@ -817,7 +880,7 @@ function show() {
   $('v-live').hidden = !p.live;
   showCaption();
   $('v-actual').hidden = p.video;
-  $('v-compare').hidden = p.video;
+  $('v-compare').hidden = $('v-like').hidden = p.video;
   showMark();
   drawStrip();
   $('prev').disabled = viewer.at === 0;
@@ -1136,11 +1199,11 @@ function marksChanged() {
   else if (viewing()) { showMark(); drawStrip(); } else refreshGrid();
 }
 
-/** Favorite one photo and reject the rest of its set. Others already favorited are left alone. */
-async function keepBest(p, group) {
-  const others = group.filter((q) => q !== p && !q.favorite);
+/** Favorite one photo and reject the rest of its set. Others already favorited are left alone unless `all` is set. */
+async function keepBest(p, group, all = false) {
+  const others = group.filter((q) => q !== p && !q.rejected && (all || !q.favorite));
   if (!(await setMarks([[p, 'favorite'], ...others.map((q) => [q, 'rejected'])]))) return false;
-  toast(`Kept ${p.name}, rejected ${plural(others.length, 'other')}. Ctrl+Z undoes this.`);
+  toast(`Kept ${p.name}${others.length ? `, rejected ${plural(others.length, 'other')}` : ''}. Ctrl+Z undoes this.`);
   return true;
 }
 /** Keep the open photo as the best of its similar shots and go to the photo after them. */
@@ -1148,6 +1211,11 @@ async function best() {
   const p = current();
   if (!p.group) { toast('This photo has no similar shots. Press P to keep it.'); return; }
   const { group } = p;
+  if (group.loose) { // matched only by its look, so nothing is rejected unseen
+    compareCurrent();
+    toast('These only look alike. Check them, then press B to keep the best one.');
+    return;
+  }
   if (!(await keepBest(p, group)) || !viewing() || current() !== p) return;
   const to = viewer.list.findIndex((q, i) => i > viewer.at && !group.includes(q));
   if (to >= 0) step(to - viewer.at);
@@ -1173,6 +1241,7 @@ async function undo() {
     for (const id of result.removed) state.photos.delete(id);
     for (const p of result.restored) state.photos.set(p.id, p);
     ids = result.restored.map((p) => p.id);
+    compareNew(result.restored);
     if (viewing()) {
       viewer.list = viewer.list.filter((p) => state.photos.has(p.id));
       viewer.list.splice(viewer.at, 0, ...result.restored);
@@ -1245,6 +1314,9 @@ async function trash(photos) {
   leaveView(moved);
 }
 
+/** Photos that came from elsewhere have to be compared first. */
+function compareNew(photos) { if (photos.length) api.findSimilar().catch(() => {}); }
+
 /** Update the grid or viewer after photos were trashed or moved away. */
 function leaveView(moved) {
   if (!viewing()) { refreshGrid(); return; }
@@ -1276,6 +1348,7 @@ async function copyToFolder(photos) {
   const [first] = result.failed;
   if (first) parts.push(`${plural(result.failed.length, 'file')} could not be copied, including ${first.name}: ${first.error}`);
   toast(parts.join('. '));
+  compareNew(result.added);
   if (result.added.length && !viewing()) refreshInPlace(); // copied to somewhere inside this folder
 }
 
@@ -1302,6 +1375,7 @@ async function moveToFolder(photos) {
   const [first] = result.failed;
   if (first) parts.push(`${plural(result.failed.length, 'file')} could not be moved, including ${first.name}: ${first.error}`);
   toast(parts.join('. '));
+  compareNew(result.added);
   if (moved.size) leaveView(moved);
 }
 
@@ -1338,6 +1412,9 @@ $('s-fav').onclick = () => toggleMark(selectedPhotos(), 'favorite');
 $('s-reject').onclick = () => toggleMark(selectedPhotos(), 'rejected');
 $('s-compare').onclick = () => openCompare(selectedPhotos());
 $('v-compare').onclick = compareCurrent;
+$('s-like').onclick = () => findLike(selectedPhotos()[0]);
+$('v-like').onclick = () => findLike(current());
+$('like-back').onclick = leaveLike;
 $('v-actual').onclick = () => { pointer = null; toggleActual(); };
 $('s-copy').onclick = () => copyToFolder(selectedPhotos());
 $('v-copy').onclick = () => copyToFolder([current()]);
@@ -1396,10 +1473,10 @@ new ResizeObserver(() => { if (viewing() && viewer.actual) placeActual($('full')
 const SHORTCUTS = [
   ['Anywhere', [['?', 'Show this list'], ['F11', 'Full screen on or off'], ['Ctrl Z', 'Undo a mark or a move'], ['Ctrl + / − / 0', 'Everything larger, smaller, normal']]],
   ['Photo', [['P', 'Favorite, go to next'], ['X', 'Reject, go to next'], ['U', 'Clear mark, go to next'], ['F', 'Favorite on or off'], ['B', 'Keep as best, reject its similar shots'],
-    ['C', 'Compare similar shots'], ['← / →', 'Previous, next'], ['Z', 'Actual size, 100%'], ['+ / − / 0', 'Zoom in, out, fit'], ['I', 'Details'], ['L', 'Play a Live Photo'], ['Space', 'Play or pause a video'],
+    ['C', 'Compare similar shots'], ['S', 'Find photos like this one'], ['← / →', 'Previous, next'], ['Z', 'Actual size, 100%'], ['+ / − / 0', 'Zoom in, out, fit'], ['I', 'Details'], ['L', 'Play a Live Photo'], ['Space', 'Play or pause a video'],
     ['M', 'Copy to a folder'], ['Shift M', 'Move to a folder'], ['Delete', 'Move to trash'], ['Esc', 'Leave full screen, then close']]],
-  ['Grid', [['P', 'Favorite'], ['X', 'Reject'], ['U', 'Clear mark'], ['F', 'Favorite on or off'], ['Enter', 'Open the photo'], ['C', 'Compare'], ['Space', 'Select'], ['Shift arrows', 'Select a range'], ['Ctrl A', 'Select all in this view'],
-    ['Ctrl F', 'Search file names'], ['M', 'Copy to a folder'], ['Shift M', 'Move to a folder'], ['Delete', 'Move to trash'], ['Esc', 'Clear selection']]],
+  ['Grid', [['P', 'Favorite'], ['X', 'Reject'], ['U', 'Clear mark'], ['F', 'Favorite on or off'], ['Enter', 'Open the photo'], ['C', 'Compare'], ['S', 'Find photos like this one'], ['Space', 'Select'], ['Shift arrows', 'Select a range'], ['Ctrl A', 'Select all in this view'],
+    ['Ctrl F', 'Search file names'], ['M', 'Copy to a folder'], ['Shift M', 'Move to a folder'], ['Delete', 'Move to trash'], ['Esc', 'Clear selection, or go back']]],
   ['Compare', [['1 / 2 / 3 / 4', 'Choose a photo'], ['← / →', 'Choose the one beside it'], ['B', 'Keep the best, reject the rest'], ['X', 'Reject, bring in the next'], ['P', 'Favorite'], ['F', 'Favorite on or off'], ['U', 'Clear mark'], ['Z', 'Actual size, 100%'], ['+ / − / 0', 'Zoom in, out, fit'], ['Esc', 'Close']]],
 ];
 $('keys-list').append(...SHORTCUTS.map(([title, rows]) => {
@@ -1462,7 +1539,7 @@ document.addEventListener('keydown', (e) => {
       ...(!e.target.closest('button') || e.target.id === 'close' ? { ' ': togglePlay } : {}),
       Escape: () => { if (fullScreen) api.setFullScreen(false); else closeViewer(); }, ArrowLeft: () => step(-1), ArrowRight: () => step(1), i: toggleInfo, l: toggleLive,
       f: () => toggleMark([current()], 'favorite'), Delete: () => trash([current()]), m: () => toFolder([current()]),
-      b: best, c: compareCurrent, z: toggleActual,
+      b: best, c: compareCurrent, s: () => findLike(current()), z: toggleActual,
       p: () => decide('favorite'), x: () => decide('rejected'), u: () => decide(null),
       '+': () => zoomTo(viewer.scale * 1.4), '=': () => zoomTo(viewer.scale * 1.4), '-': () => zoomTo(viewer.scale / 1.4), 0: () => zoomTo(1),
     };
@@ -1477,9 +1554,11 @@ document.addEventListener('keydown', (e) => {
     };
     const targets = many ? selectedPhotos() : onCell ? [state.shown[state.selected]] : [];
     actions = {
+      ...(state.view === 'like' && { Escape: leaveLike }),
       ...(fullScreen && { Escape: () => api.setFullScreen(false) }),
       ...(many && { Escape: clearSelection, c: () => openCompare(selectedPhotos()) }),
       ...(!many && onCell && { c: () => { const p = state.shown[state.selected]; if (p.group) openCompare(p.group); else toast('Select two or more photos to compare'); } }),
+      ...(targets.length === 1 && { s: () => findLike(targets[0]) }),
       ...(targets.length && {
         f: () => toggleMark(targets, 'favorite'), p: () => setMark(targets, 'favorite'),
         x: () => setMark(targets, 'rejected'), u: () => setMark(targets, null), Delete: () => trash(targets), m: () => toFolder(targets),

@@ -22,6 +22,8 @@ Plain JavaScript with no build step.
 - `src/sidecar.js`: `.xmp` and `.AAE` files, and what is written for other apps
 - `src/events.js`: the events list
 - `src/render.js`, `src/heic.js`, `src/video.js`: pictures and videos
+- `src/similar.js`: which photos look alike, and what to check before finishing
+- `src/embedder.js`, `src/embed-worker.js`, `src/looks.js`: the image model, in its own process, and its saved results
 - `src/renderer/`: what you see
 - `test/`: tests, run by Node itself
 

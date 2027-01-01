@@ -991,3 +991,85 @@ test('a marked photo that was deleted long ago does not count as missing', async
   library.dropMoved(found.moves);
   assert.deepEqual(await marksIn(data, to), { 'bad.jpg': 'rejected', 'open.jpg': null });
 });
+
+// ---- what photos look like, as the model sees them ----
+const similar = require('../src/similar');
+/** A look that is `cos` like lookAt(1), in a made-up space of two directions. */
+const lookAt = (cos) => similar.unpackLook(Int8Array.from([Math.round(127 * cos), Math.round(127 * Math.sqrt(1 - cos * cos))]));
+const shot = (id, seconds, cos, more) => ({ id, name: `${id}.jpg`, time: seconds * 1000, camera: 'X', dateSource: 'DateTimeOriginal', burst: '', hash: null, look: cos == null ? undefined : lookAt(cos), ...more });
+const ids = (groups) => groups.map((g) => g.map((p) => p.id));
+
+test('photos that look alike are grouped even when their fingerprints differ', () => {
+  const far = { hash: '0'.repeat(32) }, off = { hash: 'f'.repeat(32) };
+  const [group, ...rest] = similar.groupSimilar([shot('a', 0, 1, far), shot('b', 20, 0.9, off), shot('c', 40, 0.3, far)]);
+  assert.deepEqual([ids([group]), rest], [[['a', 'b']], []]);
+  assert.equal(group.loose, true);
+  assert.equal(similar.groupSimilar([shot('a', 0, null, far), shot('b', 20, null, far)])[0].loose, undefined);
+});
+
+test('looking alike is not enough from another camera, much later, or after drifting away', () => {
+  assert.deepEqual(similar.groupSimilar([shot('a', 0, 1), shot('b', 5, 1, { camera: 'Y' })]), []);
+  assert.deepEqual(similar.groupSimilar([shot('a', 0, 1), shot('b', 61, 1)]), []);
+  assert.deepEqual(ids(similar.groupSimilar([shot('a', 0, 1), shot('b', 5, 0.8), shot('c', 10, 0.35)])), [['a', 'b']]); // c is like b, not like a
+  assert.deepEqual(ids(similar.groupSimilar([0, 50, 100, 150].map((s) => shot(`p${s}`, s, 1)))), [['p0', 'p50', 'p100']]); // two minutes at most
+  assert.deepEqual(similar.groupSimilar([shot('a', 0, 1), shot('b', 5, null)]), []);
+});
+
+test('finds photos like another, closest first, whenever and with whatever they were taken', () => {
+  const list = [shot('a', 0, 1), shot('far', 1, 0.2), shot('near', 90000, 0.95, { camera: 'Y' }), shot('so-so', 5, 0.7), shot('none', 6, null)];
+  assert.deepEqual(similar.findLike(list[0], list).map((p) => p.id), ['a', 'near', 'so-so']);
+  assert.deepEqual(similar.findLike(list[4], list), []);
+});
+
+test('checks picks for favorites that look the same and for scenes where nothing was kept', () => {
+  const fav = { favorite: true }, no = { rejected: true };
+  const all = [shot('a', 0, 1, fav), shot('b', 9000, 0.95, { ...fav, camera: 'Y' }), shot('c', 10, 0.2, fav), shot('d', 500, 0.1, no), shot('e', 505, 0.1, no), shot('f', 900, 0.6, no), shot('g', 905, 0.6)];
+  const groups = similar.groupSimilar(all);
+  const sets = similar.checkPicks(all, groups);
+  assert.deepEqual(sets.map((s) => [s.kind, s.photos.map((p) => p.id)]), [['same', ['a', 'b']], ['none', ['d', 'e']]]);
+  // Shots grouped by fingerprint alone count as well, without a look.
+  const hash = '0'.repeat(32);
+  const old = [shot('x', 0, null, { ...fav, hash }), shot('y', 5, null, { ...fav, hash })];
+  assert.deepEqual(similar.checkPicks(old, similar.groupSimilar(old)).map((s) => s.kind), ['same']);
+});
+
+test('looks are saved per event, and a damaged or foreign file is ignored', (t) => {
+  const { Looks, SIZE } = require('../src/looks');
+  const file = path.join(tmp(t), 'event');
+  const looks = new Looks(file);
+  const one = Buffer.alloc(SIZE, 7), two = Buffer.alloc(SIZE, 250);
+  looks.set('a-1', one);
+  looks.set('b-1', two);
+  looks.save(new Set(['b-1', 'c-1'])); // a is no longer in the event
+  const again = new Looks(file);
+  assert.equal(again.get('a-1'), undefined);
+  assert.deepEqual(Buffer.from(again.get('b-1')), two);
+  fs.writeFileSync(file, fs.readFileSync(file).subarray(0, 200));
+  assert.equal(new Looks(file).get('b-1'), undefined);
+  fs.writeFileSync(file, 'nonsense');
+  assert.equal(new Looks(file).get('b-1'), undefined);
+});
+
+test('the model runs here and sees which photos are alike', async (t) => {
+  const { Embedder } = require('../src/embedder');
+  const sharp = require('../src/sharp');
+  const dir = tmp(t);
+  const draw = (name, color, x) => sharp(Buffer.from(`<svg width="400" height="300"><rect width="400" height="300" fill="${color}"/><circle cx="${x}" cy="150" r="70" fill="#fd0"/><path d="M0 250h400v50H0z" fill="#135"/></svg>`)).webp().toFile(path.join(dir, name));
+  await Promise.all([draw('a', '#48c', 180), draw('b', '#49c', 200), sharp({ create: { width: 400, height: 300, channels: 3, background: '#a33', noise: { type: 'gaussian', mean: 120, sigma: 60 } } }).webp().toFile(path.join(dir, 'c'))]);
+  const embedder = new Embedder();
+  t.after(() => embedder.close());
+  const [a, b, c] = (await Promise.all(['a', 'b', 'c'].map((n) => embedder.look(path.join(dir, n))))).map((v) => similar.unpackLook(v));
+  assert.ok(similar.alike(a, b) > 0.8 && similar.alike(a, c) < 0.5, `${similar.alike(a, b)} ${similar.alike(a, c)}`);
+  await assert.rejects(embedder.look(path.join(dir, 'missing')));
+  assert.equal(embedder.broken, false); // one bad photo does not turn it off
+});
+
+test('without a working model it says so once and gives up', async (t) => {
+  const { Embedder } = require('../src/embedder');
+  const embedder = new Embedder('/no/such/model');
+  t.after(() => embedder.close());
+  t.mock.method(console, 'error', () => {});
+  await assert.rejects(embedder.look('/x'));
+  assert.equal(embedder.broken, true);
+  await assert.rejects(embedder.look('/x'), /not available/);
+});

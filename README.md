@@ -8,7 +8,8 @@
 
 - **Opens iPhone photos:** HEIC, Live Photos and HEVC videos, as well as JPEG, RAW and more
 - **One list for all your events,** wherever their folders are, showing how many photos are left to decide
-- **Finds similar shots** and compares up to four at once with linked zoom
+- **Finds similar shots,** also when people moved or you stepped aside, and compares up to four at once with linked zoom
+- **Checks your picks:** favorites that look alike, and moments where you kept nothing
 - **Works with your editor:** RAW and JPEG count as one photo, and your picks can be saved for Lightroom, darktable and digiKam
 - **Private:** no account and no uploads. Everything stays on your computer
 - **Careful:** originals are never edited, copies never overwrite anything, and deleting uses the system trash
@@ -82,6 +83,7 @@ Open the first photo in **Undecided** and go through them with the keyboard. Whe
 | Shift + M | Move to a folder | Move to a folder |
 | B | Keep as best, reject its similar shots, go on | |
 | C | Compare similar shots | Compare |
+| S | Find photos like this one | Find photos like this one |
 | Z | 100% at the mouse, kept while browsing | |
 | Ctrl + Z | Undo a mark or a move | Undo a mark or a move |
 | Delete | Move to trash | Move to trash |
@@ -96,10 +98,16 @@ Open the first photo in **Undecided** and go through them with the keyboard. Whe
 | Ctrl + plus, minus, 0 | Make the whole window larger, smaller or normal | The same |
 | Space | Play / pause a video | |
 | L | Play a Live Photo | |
-| Esc | Leave full screen, then close | Clear selection |
+| Esc | Leave full screen, then close | Clear selection, or go back |
 | I, + / - / 0 | Details, zoom | |
 
-**Similar** groups shots of the same scene taken within a minute of each other with the same camera. Photos without a capture date in the file are left out. **Compare** shows up to four at once with linked zoom: 1–4 choose, X rejects and brings in the next, B keeps the best and rejects the rest.
+**Similar** groups shots of the same scene taken within a minute of each other with the same camera. Photos without a capture date in the file are left out. Most groups are found by what the photos look like. That is a good guess but not a certain one, so for those, **B** in an open photo first shows the group in Compare, and **B** there keeps the best. **Compare** shows up to four at once with linked zoom: 1–4 choose, X rejects and brings in the next, B keeps the best and rejects the rest.
+
+**Find photos like this one** (S) shows everything in the event that looks like one photo, closest first, whenever it was taken and with whatever camera. **Esc** or **Back** returns.
+
+**Check picks** is for the end. It lists favorites that look alike, in case one of them is enough, and groups of similar shots where you rejected every one. **Compare** helps to choose; there, **B** keeps only the chosen photo and rejects the others of that set, favorites included. **Fine as it is** takes a set off the list until you close the app. Nothing is marked unless you do it.
+
+Keepframe looks at the photos in the background after opening an event, those taken close together first, and remembers the result. This uses a small image model that comes with the app and runs on the processor; no photo leaves the computer. It sees scenes, not people: two different people in front of the same wall can count as alike, and it does not know which photo is better.
 
 Everything runs on this computer, and the app refuses all web requests. **Project page** in the About window opens in your browser.
 

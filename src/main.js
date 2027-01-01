@@ -13,6 +13,8 @@ const { copyPhotos, movePhotos, trashPhotos, savePicks } = require('./batch');
 const { prune } = require('./cache');
 const { Renders } = require('./renders');
 const { candidates } = require('./similar');
+const { Embedder } = require('./embedder');
+const { Looks } = require('./looks');
 const { dataFolder } = require('./datadir');
 const { Events, isConnected, coverName } = require('./events');
 const { serveFile } = require('./serve');
@@ -41,7 +43,8 @@ async function start() {
   const thumbDir = path.join(data, 'photo-cache', 'thumb');
   const fullDir = path.join(data, 'photo-cache', 'full');
   const coverDir = path.join(data, 'covers');
-  for (const dir of [thumbDir, fullDir, coverDir]) fs.mkdirSync(dir, { recursive: true });
+  const lookDir = path.join(data, 'looks');
+  for (const dir of [thumbDir, fullDir, coverDir, lookDir]) fs.mkdirSync(dir, { recursive: true });
   for (const dir of [thumbDir, fullDir]) {
     // Left behind if the app closed while a picture was being written.
     for (const name of fs.readdirSync(dir)) if (/\.(tmp|jpg)$/.test(name)) fs.rmSync(path.join(dir, name), { force: true });
@@ -54,6 +57,7 @@ async function start() {
   const cores = os.availableParallelism();
   const exif = new ExifTool({ maxProcs: Math.max(2, Math.min(6, cores - 1)) });
   const pool = new Pool(Math.max(2, Math.min(6, cores - 1)));
+  const embedder = new Embedder();
   const video = new VideoTool('ffmpeg'); // the one installed on this computer
   // Nothing in this app needs the internet, so web requests are refused outright.
   session.defaultSession.webRequest.onBeforeRequest(
@@ -270,6 +274,7 @@ async function start() {
       if (to !== folder) {
         const [old, now] = [folder, to].map((f) => path.join(coverDir, coverName(f)));
         try { fs.renameSync(old, now); } catch { /* it had none */ }
+        fs.rmSync(path.join(lookDir, coverName(folder)), { force: true }); // made again for the new paths
       }
       events.relocate(folder, to);
       library.dropMoved(moves);
@@ -285,7 +290,7 @@ async function start() {
     refuseWhileWorking();
     if (folder === events.current?.folder) { scanned = false; library.history = []; }
     events.remove(folder);
-    fs.rmSync(path.join(coverDir, coverName(folder)), { force: true });
+    for (const dir of [coverDir, lookDir]) fs.rmSync(path.join(dir, coverName(folder)), { force: true });
     return eventList();
   });
 
@@ -367,14 +372,59 @@ async function start() {
     return alive();
   }
 
+  /**
+   * Learn what every photo looks like, the ones taken close together first. Saved looks
+   * are sent at once, the others as they are made.
+   */
+  let looks = null;
+  const saveLooks = () => {
+    // Only for the event they belong to, and only once all of its photos are known.
+    if (!looks || !scanned || looks.file !== path.join(lookDir, coverName(library.root))) return;
+    const names = new Set([...library.photos.values()].map((p) => `${p.id}-${p.key}`));
+    try { looks.save(names); } catch (err) { console.error(`What photos look like was not saved: ${err.message}`); }
+  };
+  async function findLooks(alive) {
+    const file = path.join(lookDir, coverName(library.root));
+    if (looks?.file !== file) looks = new Looks(file);
+    const open = looks;
+    const views = [...library.photos.values()].map((p) => library.view(p)).filter((v) => !v.video);
+    const soon = new Set(candidates(views));
+    const nameOf = (v) => `${v.id}-${v.key}`;
+    const ready = views.filter((v) => open.get(nameOf(v)));
+    const todo = views.filter((v) => !open.get(nameOf(v))).sort((a, b) => soon.has(b) - soon.has(a) || b.time - a.time);
+    let left = todo.length;
+    let batch = ready.map((v) => ({ id: v.id, look: open.get(nameOf(v)) }));
+    let last = Date.now();
+    let saved = last;
+    const flush = () => { send('looks', { ids: batch.map((b) => b.id), looks: new Uint8Array(Buffer.concat(batch.map((b) => b.look))), left, off: embedder.broken }); batch = []; last = Date.now(); };
+    flush();
+    await inBackground(todo, () => alive() && !embedder.broken, async (v) => {
+      try {
+        const look = await embedder.look(await renders.get(library.get(v.id), 'thumb'));
+        if (!alive() || !library.photos.has(v.id)) return;
+        open.set(nameOf(v), look);
+        batch.push({ id: v.id, look });
+      } catch { /* a damaged photo is simply not compared */ } finally { left--; }
+      if (alive() && Date.now() - last > 1500) flush();
+      if (alive() && Date.now() - saved > 30000) { saveLooks(); saved = Date.now(); }
+    });
+    if (!alive()) return;
+    flush();
+    saveLooks();
+  }
+
+  let comparison = 0; // asking again replaces one that is still running
   ipcMain.handle('find-similar', async () => {
     const scan = library.scanId;
+    if (!library.root) return;
+    const mine = ++comparison;
+    const alive = () => mine === comparison && scan === library.scanId && !win.isDestroyed();
     const views = [...library.photos.values()].map((p) => library.view(p));
     const todo = candidates(views).filter((v) => !v.hash);
     let batch = [];
     let last = Date.now();
     const flush = () => { if (batch.length) send('hashes', batch); batch = []; last = Date.now(); };
-    await inBackground(todo, () => scan === library.scanId && !win.isDestroyed(), async ({ id }) => {
+    await inBackground(todo, alive, async ({ id }) => {
       try {
         const photo = library.get(id);
         const hash = await pool.run({ task: 'fingerprint', source: await renders.get(photo, 'thumb') });
@@ -385,6 +435,7 @@ async function start() {
       } catch { /* damaged photos are simply not grouped */ }
     });
     flush();
+    if (alive()) await findLooks(alive);
   });
 
   ipcMain.handle('trash', (_e, ids) => {
@@ -431,8 +482,10 @@ async function start() {
   ipcMain.handle('reveal', (_e, id) => shell.showItemInFolder(library.get(id).file));
 
   app.on('window-all-closed', async () => {
+    saveLooks();
     try { library.saveAnalysis(); library.saveIndexIfChanged(); } catch (err) { console.error(err.message); }
     pool.close();
+    embedder.close();
     video.close();
     await exif.end().catch(() => {});
     app.quit();

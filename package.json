@@ -1,7 +1,7 @@
 {
   "name": "keepframe",
   "productName": "Keepframe",
-  "version": "1.7.0",
+  "version": "1.8.0",
   "description": "Go through the photos of an event and keep the best, including iPhone HEIC",
   "main": "src/main.js",
   "scripts": {
@@ -24,6 +24,7 @@
   "private": true,
   "dependencies": {
     "@img/sharp-wasm32": "0.35.6",
+    "@litertjs/core": "2.6.0",
     "exiftool-vendored": "^39.6.0",
     "libheif-js": "^1.23.7",
     "sharp": "^0.35.6"
@@ -41,7 +42,9 @@
       "LICENSE",
       "THIRD-PARTY-NOTICES.md",
       "!node_modules/**/{test,tests,example.js}",
-      "!node_modules/@img/sharp-l*/**"
+      "!node_modules/@img/sharp-l*/**",
+      "!node_modules/@litertjs/core/wasm/!(litert_wasm_internal.*)",
+      "!node_modules/@litertjs/**/*.map"
     ],
     "asar": false,
     "linux": {

@@ -221,7 +221,7 @@ kbd { display:inline-block; min-width:22px; padding:1px 6px; border:1px solid va
   #home header { padding:10px 16px; flex-wrap:nowrap; } #home .logo .words { display:none; } #home .page, #hello .page { padding:20px 16px; } #hello h1 { font-size:26px; margin-top:20px; }
   .card.lead .go { grid-template-columns:minmax(0,1fr); } .card.lead .cover { height:auto; aspect-ratio:3/2; } .card.lead .more { background:#000a; color:#fff; }
   #viewer { flex-direction:column; } #info { width:auto; flex:0 0 45%; border-left:0; border-top:1px solid var(--line); }
-  #bar { gap:0; padding:6px 4px; } #caption { visibility:hidden; padding:0; } #bar .icon { width:36px; } #bar .icon.wide { padding:0; }
+  #bar { gap:0; padding:6px 4px; } #caption { display:none; } #bar .icon { flex:1 1 0; min-width:24px; max-width:44px; } #bar .icon.wide { padding:0; }
   #panes { grid-template:none; grid-auto-rows:minmax(150px,1fr); overflow-y:auto; } #panes[data-count] { grid-template:none; }
 }
 @media (max-height: 420px) { #strip { display:none; } }
