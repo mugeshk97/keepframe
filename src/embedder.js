@@ -4,23 +4,25 @@ const { fork } = require('child_process');
 
 const IDLE = 30000; // the model takes some 200 MB, so it is let go when there is nothing to do
 
-/** Runs the image model in a process of its own, started when first needed. */
-class Embedder {
-  constructor(model = path.join(__dirname, 'model', 'mobilenet_v3_small.tflite')) {
-    this.model = model;
+/** Runs models in a process of its own, started when first needed. */
+class ModelProcess {
+  /** @param script what to run, from this folder, and its arguments
+   *  @param trouble said in the log when it does not work on this computer */
+  constructor(script, args, trouble) {
+    Object.assign(this, { script, args, trouble });
     this.broken = false; // it cannot run on this computer
     this.jobs = new Map();
     this.next = 0;
   }
 
   start() {
-    const worker = fork(path.join(__dirname, 'embed-worker.js'), [this.model], { serialization: 'advanced', stdio: ['ignore', 'ignore', 'ignore', 'ipc'] });
+    const worker = fork(path.join(__dirname, this.script), this.args, { serialization: 'advanced', stdio: ['ignore', 'ignore', 'ignore', 'ipc'] });
     this.worker = worker;
-    worker.on('message', ({ id, look, error, fatal }) => {
+    worker.on('message', ({ id, result, error, fatal }) => {
       if (fatal) this.fail(fatal);
       const job = this.jobs.get(id);
       this.jobs.delete(id);
-      if (job) { if (error) job.reject(new Error(error)); else job.resolve(look); }
+      if (job) { if (error) job.reject(new Error(error)); else job.resolve(result); }
       this.rest();
     });
     const gone = () => {
@@ -33,7 +35,7 @@ class Embedder {
   }
 
   fail(reason) {
-    if (!this.broken && !this.closed) console.error(`Photos cannot be compared by their look: ${reason}`);
+    if (!this.broken && !this.closed) console.error(`${this.trouble}: ${reason}`);
     this.broken = true;
     for (const job of this.jobs.values()) job.reject(new Error(reason));
     this.jobs.clear();
@@ -45,9 +47,8 @@ class Embedder {
     if (!this.jobs.size) { this.timer = setTimeout(() => this.stop(), IDLE); this.timer.unref(); }
   }
 
-  /** What a picture looks like, as bytes to give to similar.unpackLook. */
-  look(file) {
-    if (this.broken || this.closed) return Promise.reject(new Error('The image model is not available'));
+  run(file) {
+    if (this.broken || this.closed) return Promise.reject(new Error('The model is not available'));
     clearTimeout(this.timer);
     if (!this.worker) this.start();
     return new Promise((resolve, reject) => {
@@ -61,4 +62,20 @@ class Embedder {
   close() { this.closed = true; this.stop(); }
 }
 
-module.exports = { Embedder };
+class Embedder extends ModelProcess {
+  constructor(model = path.join(__dirname, 'model', 'mobilenet_v3_small.tflite')) {
+    super('embed-worker.js', [model], 'Photos cannot be compared by their look');
+  }
+  /** What a picture looks like, as bytes to give to similar.unpackLook. */
+  look(file) { return this.run(file); }
+}
+
+class FaceFinder extends ModelProcess {
+  constructor(models = path.join(__dirname, 'model')) {
+    super('face-worker.js', [models], 'Faces cannot be found');
+  }
+  /** The faces in a picture, largest first, as described in facing.js. */
+  find(file) { return this.run(file); }
+}
+
+module.exports = { Embedder, FaceFinder };

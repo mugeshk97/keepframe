@@ -15,6 +15,8 @@ contextBridge.exposeInMainWorld('api', {
   findSimilar: () => ipcRenderer.invoke('find-similar'),
   onHashes: (fn) => { ipcRenderer.on('hashes', (_e, list) => fn(list)); },
   onLooks: (fn) => { ipcRenderer.on('looks', (_e, found) => fn(found)); },
+  findFaces: (ids, now) => ipcRenderer.invoke('find-faces', ids, now),
+  onFaces: (fn) => { ipcRenderer.on('faces', (_e, found) => fn(found)); },
   trash: (ids) => ipcRenderer.invoke('trash', ids),
   convert: (id) => ipcRenderer.invoke('convert', id),
   isConverted: (id) => ipcRenderer.invoke('is-converted', id),

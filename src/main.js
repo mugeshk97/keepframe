@@ -13,8 +13,9 @@ const { copyPhotos, movePhotos, trashPhotos, savePicks } = require('./batch');
 const { prune } = require('./cache');
 const { Renders } = require('./renders');
 const { candidates } = require('./similar');
-const { Embedder } = require('./embedder');
+const { Embedder, FaceFinder } = require('./embedder');
 const { Looks } = require('./looks');
+const { Notes } = require('./notes');
 const { dataFolder } = require('./datadir');
 const { Events, isConnected, coverName } = require('./events');
 const { serveFile } = require('./serve');
@@ -44,7 +45,8 @@ async function start() {
   const fullDir = path.join(data, 'photo-cache', 'full');
   const coverDir = path.join(data, 'covers');
   const lookDir = path.join(data, 'looks');
-  for (const dir of [thumbDir, fullDir, coverDir, lookDir]) fs.mkdirSync(dir, { recursive: true });
+  const faceDir = path.join(data, 'faces');
+  for (const dir of [thumbDir, fullDir, coverDir, lookDir, faceDir]) fs.mkdirSync(dir, { recursive: true });
   for (const dir of [thumbDir, fullDir]) {
     // Left behind if the app closed while a picture was being written.
     for (const name of fs.readdirSync(dir)) if (/\.(tmp|jpg)$/.test(name)) fs.rmSync(path.join(dir, name), { force: true });
@@ -58,6 +60,7 @@ async function start() {
   const exif = new ExifTool({ maxProcs: Math.max(2, Math.min(6, cores - 1)) });
   const pool = new Pool(Math.max(2, Math.min(6, cores - 1)));
   const embedder = new Embedder();
+  const faceFinder = new FaceFinder();
   const video = new VideoTool('ffmpeg'); // the one installed on this computer
   // Nothing in this app needs the internet, so web requests are refused outright.
   session.defaultSession.webRequest.onBeforeRequest(
@@ -274,7 +277,7 @@ async function start() {
       if (to !== folder) {
         const [old, now] = [folder, to].map((f) => path.join(coverDir, coverName(f)));
         try { fs.renameSync(old, now); } catch { /* it had none */ }
-        fs.rmSync(path.join(lookDir, coverName(folder)), { force: true }); // made again for the new paths
+        for (const dir of [lookDir, faceDir]) fs.rmSync(path.join(dir, coverName(folder)), { force: true }); // made again for the new paths
       }
       events.relocate(folder, to);
       library.dropMoved(moves);
@@ -290,7 +293,7 @@ async function start() {
     refuseWhileWorking();
     if (folder === events.current?.folder) { scanned = false; library.history = []; }
     events.remove(folder);
-    for (const dir of [coverDir, lookDir]) fs.rmSync(path.join(dir, coverName(folder)), { force: true });
+    for (const dir of [coverDir, lookDir, faceDir]) fs.rmSync(path.join(dir, coverName(folder)), { force: true });
     return eventList();
   });
 
@@ -413,6 +416,54 @@ async function start() {
     saveLooks();
   }
 
+  // ---- faces ----
+  // Only for the photos the window asks for: this takes about a second each.
+  const FACES = 'faces/1'; // change it when other models or measures are used
+  let faces = null;
+  let soon = [], later = [], looking = false;
+  const saveFaces = () => {
+    if (!faces || !scanned || faces.file !== path.join(faceDir, coverName(library.root))) return;
+    try { faces.save(new Set([...library.photos.values()].map((p) => `${p.id}-${p.key}`))); } catch (err) { console.error(`The faces found were not saved: ${err.message}`); }
+  };
+  async function lookForFaces() {
+    if (looking) return;
+    looking = true;
+    let saved = Date.now();
+    while ((soon.length || later.length) && !win.isDestroyed()) {
+      const { id, key, notes } = soon.shift() ?? later.shift();
+      const photo = library.photos.get(id);
+      // Another event was opened, or the file has changed.
+      if (!photo || photo.key !== key || notes !== faces) continue;
+      const name = `${id}-${key}`;
+      let found = notes.get(name);
+      if (!found) {
+        try {
+          const plain = ['native', 'converted'].includes(kindOf(photo.file)); // others have to be developed first
+          found = await faceFinder.find(plain ? photo.file : await renders.get(photo, 'full'));
+          notes.set(name, found);
+        } catch { found = []; } // a damaged photo simply has none
+      }
+      if (faceFinder.broken) { soon = []; later = []; }
+      if (notes === faces && !win.isDestroyed()) send('faces', { list: [{ id, faces: found }], off: faceFinder.broken });
+      if (Date.now() - saved > 30000) { saveFaces(); saved = Date.now(); }
+    }
+    saveFaces();
+    looking = false;
+  }
+  /** @param now whether someone is waiting for these. The others are done after them. */
+  ipcMain.handle('find-faces', (_e, ids, now) => {
+    if (!library.root) return;
+    if (faceFinder.broken) { send('faces', { list: [], off: true }); return; }
+    const file = path.join(faceDir, coverName(library.root));
+    if (faces?.file !== file) faces = new Notes(file, FACES);
+    const photos = ids.map((id) => library.photos.get(id)).filter(Boolean);
+    const known = photos.filter((p) => faces.get(`${p.id}-${p.key}`));
+    if (known.length) send('faces', { list: known.map((p) => ({ id: p.id, faces: faces.get(`${p.id}-${p.key}`) })), off: false });
+    const list = photos.filter((p) => !known.includes(p)).map((p) => ({ id: p.id, key: p.key, notes: faces }));
+    if (now) soon = list; else later = list;
+    lookForFaces();
+  });
+
   let comparison = 0; // asking again replaces one that is still running
   ipcMain.handle('find-similar', async () => {
     const scan = library.scanId;
@@ -483,9 +534,11 @@ async function start() {
 
   app.on('window-all-closed', async () => {
     saveLooks();
+    saveFaces();
     try { library.saveAnalysis(); library.saveIndexIfChanged(); } catch (err) { console.error(err.message); }
     pool.close();
     embedder.close();
+    faceFinder.close();
     video.close();
     await exif.end().catch(() => {});
     app.quit();

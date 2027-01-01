@@ -23,7 +23,9 @@ Plain JavaScript with no build step.
 - `src/events.js`: the events list
 - `src/render.js`, `src/heic.js`, `src/video.js`: pictures and videos
 - `src/similar.js`: which photos look alike, and what to check before finishing
-- `src/embedder.js`, `src/embed-worker.js`, `src/looks.js`: the image model, in its own process, and its saved results
+- `src/embedder.js`, `src/litert.js`: run the models in processes of their own
+- `src/embed-worker.js`, `src/looks.js`: what photos look like, and its saved results
+- `src/face-worker.js`, `src/faces.js`, `src/notes.js`, `src/facing.js`: the same for faces, and what is made of them
 - `src/renderer/`: what you see
 - `test/`: tests, run by Node itself
 

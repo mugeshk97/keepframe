@@ -1073,3 +1073,101 @@ test('without a working model it says so once and gives up', async (t) => {
   assert.equal(embedder.broken, true);
   await assert.rejects(embedder.look('/x'), /not available/);
 });
+
+const facing = require('../src/facing');
+const aFace = (x, y, w = 0.1, more = {}) => ({ x, y, w, h: w * 1.3, closed: 0.1, sharp: [0.5, 0.4, null, null], ...more });
+
+test('only the main people of a photo count, from left to right', () => {
+  const left = aFace(0.1, 0.2, 0.1, { closed: 0.8 }), right = aFace(0.6, 0.2), passerBy = aFace(0.4, 0.2, 0.02, { closed: 0.9 });
+  assert.deepEqual(facing.people([right, passerBy, left]), [left, right]);
+  assert.equal(facing.shutCount([right, passerBy, left]), 1);
+  assert.equal(facing.shutCount([aFace(0, 0, 0.1, { closed: null })]), 0); // not seen well enough
+  assert.equal(facing.shutCount(undefined), 0);
+  assert.equal(facing.shutCount([]), 0);
+});
+
+test('the same people are found in another shot by how they stand together', () => {
+  const people = [aFace(0.1, 0.3), aFace(0.3, 0.25), aFace(0.5, 0.32), aFace(0.7, 0.28)];
+  // The camera moved and went closer, and the order in the list is another.
+  const moved = people.map((f) => ({ ...f, x: f.x * 1.2 - 0.1, y: f.y * 1.2 - 0.05, w: f.w * 1.2, h: f.h * 1.2 }));
+  assert.deepEqual(facing.match(people, [...moved].reverse()), moved);
+  // One left, one came: the others are still right, and nobody is made up.
+  const other = [moved[0], moved[1], moved[3], aFace(0.95, 0.9, 0.12)];
+  assert.deepEqual(facing.match(people, other), [moved[0], moved[1], null, moved[3]]);
+  // A moved camera in an upright photo of the same scene.
+  const upright = people.map((f) => ({ ...f, y: f.y / 1.5, h: f.h / 1.5 }));
+  assert.deepEqual(facing.match(people, upright, 1, 1.5), upright);
+});
+
+test('it gives up when it is not clear who is who', () => {
+  assert.deepEqual(facing.match([aFace(0.1, 0.1), aFace(0.3, 0.1)], [aFace(0.8, 0.7)]), [null, null]);
+  assert.deepEqual(facing.match([aFace(0.1, 0.1)], []), [null]);
+  const only = aFace(0.7, 0.5, 0.12);
+  assert.deepEqual(facing.match([aFace(0.1, 0.1)], [only]), [only]); // one person in each
+});
+
+test('a face is called sharper only when that is clear', () => {
+  const sharp = (...v) => aFace(0, 0, 0.1, { sharp: v });
+  assert.deepEqual([...facing.sharper([sharp(0.5, 0.4), sharp(0.5, 0.1), null])], [0]);
+  assert.deepEqual([...facing.sharper([sharp(0.5, 0.4), sharp(0.5, 0.35), sharp(0.4, 0.1)])], [0, 1]);
+  assert.deepEqual([...facing.sharper([sharp(0.5, 0.4), sharp(0.5, 0.35)])], []);
+  // Compared at a size both have, so that more pixels alone are no advantage.
+  assert.deepEqual([...facing.sharper([sharp(0.5, 0.4), sharp(0.5, null)])], []);
+  assert.deepEqual([...facing.sharper([sharp(0.5, 0.4), sharp(null, null)])], []);
+  assert.deepEqual([...facing.sharper([null, null])], []);
+});
+
+test('notes about photos are saved per event, and others are ignored', (t) => {
+  const { Notes } = require('../src/notes');
+  const file = path.join(tmp(t), 'n');
+  const notes = new Notes(file, 'faces/1');
+  notes.set('a-1', [aFace(0, 0)]);
+  notes.set('b-1', []);
+  notes.save(new Set(['b-1', 'a-1']));
+  assert.deepEqual(new Notes(file, 'faces/1').get('a-1'), [aFace(0, 0)]);
+  assert.deepEqual(new Notes(file, 'faces/1').get('b-1'), []); // looked at, and nobody there
+  assert.equal(new Notes(file, 'faces/2').get('a-1'), undefined);
+  notes.set('c-1', []);
+  notes.save(new Set(['b-1'])); // a and c are no longer in the event
+  assert.equal(new Notes(file, 'faces/1').get('a-1'), undefined);
+  fs.writeFileSync(file, 'nonsense');
+  assert.equal(new Notes(file, 'faces/1').get('b-1'), undefined);
+});
+
+test('the squares looked at cover the whole picture', () => {
+  const { squares } = require('../src/faces');
+  for (const [w, h] of [[600, 400], [400, 600], [1000, 200]]) for (const level of [1, 2, 4]) {
+    const list = squares(w, h, level);
+    for (let x = 1; x < w; x += 23) for (let y = 1; y < h; y += 23) {
+      assert.ok(list.some((s) => x >= s.x && x <= s.x + s.side && y >= s.y && y <= s.y + s.side), `${w}x${h} ${level} ${x},${y}`);
+    }
+  }
+});
+
+test('faces are found with their eyes and sharpness, near, far and turned', async (t) => {
+  const { FaceFinder } = require('../src/embedder');
+  const sharp = require('../src/sharp');
+  const dir = tmp(t);
+  const source = path.join(__dirname, 'face.jpg'); // MediaPipe itself puts the eyes at 0.02 and the nose at 128, 102 of 260
+  const big = await sharp(source).resize(780).toBuffer();
+  const put = (name, side, left, top, extra = (s) => s) => sharp(source).resize(side).toBuffer().then((input) =>
+    extra(sharp({ create: { width: 1600, height: 1000, channels: 3, background: '#456' } }).composite([{ input, left, top }]).jpeg({ quality: 92 })).toFile(path.join(dir, name)));
+  await Promise.all([
+    put('two.jpg', 260, 900, 600),
+    sharp(big).blur(5).toFile(path.join(dir, 'soft.jpg')), sharp(big).toFile(path.join(dir, 'clear.jpg')),
+    sharp(source).rotate(90).withMetadata({ orientation: 8 }).toFile(path.join(dir, 'turned.jpg')),
+    sharp({ create: { width: 800, height: 600, channels: 3, background: '#a33', noise: { type: 'gaussian', mean: 120, sigma: 40 } } }).jpeg().toFile(path.join(dir, 'none.jpg')),
+  ]);
+  const finder = new FaceFinder();
+  t.after(() => finder.close());
+  const find = (name) => finder.find(path.join(dir, name));
+  const [[near], [far], [soft], [clear], [turned], none] = [await finder.find(source), await find('two.jpg'), await find('soft.jpg'), await find('clear.jpg'), await find('turned.jpg'), await find('none.jpg')];
+  const close = (a, b, by) => assert.ok(Math.abs(a - b) <= by, `${a} is not ${b}`);
+  close(near.x + near.w / 2, 130 / 260, 0.03);
+  close(near.closed, 0.02, 0.05);
+  assert.ok(near.x < 128 / 260 && near.y < 102 / 260 && near.y + near.h > 138 / 260);
+  close(far.x + far.w / 2, (900 + 130) / 1600, 0.02);
+  close(turned.x, near.x, 0.03); // the way it is shown, not the way it is stored
+  assert.ok(clear.sharp[2] > 2 * soft.sharp[2], `${clear.sharp} ${soft.sharp}`);
+  assert.deepEqual(none, []);
+});

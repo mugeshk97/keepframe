@@ -9,6 +9,7 @@
 - **Opens iPhone photos:** HEIC, Live Photos and HEVC videos, as well as JPEG, RAW and more
 - **One list for all your events,** wherever their folders are, showing how many photos are left to decide
 - **Finds similar shots,** also when people moved or you stepped aside, and compares up to four at once with linked zoom
+- **Shows faces close up:** the same person from every shot side by side, with a hint when one is sharper or has closed eyes
 - **Checks your picks:** favorites that look alike, and moments where you kept nothing
 - **Works with your editor:** RAW and JPEG count as one photo, and your picks can be saved for Lightroom, darktable and digiKam
 - **Private:** no account and no uploads. Everything stays on your computer
@@ -83,6 +84,7 @@ Open the first photo in **Undecided** and go through them with the keyboard. Whe
 | Shift + M | Move to a folder | Move to a folder |
 | B | Keep as best, reject its similar shots, go on (after a look in Compare if they only look alike) | |
 | C | Compare similar shots | Compare |
+| E (in Compare) | Faces close up, then the next person. Shift + E goes back | |
 | S | Find photos like this one | Find photos like this one |
 | Z | 100% at the mouse, kept while browsing | |
 | Ctrl + Z | Undo a mark or a move | Undo a mark or a move |
@@ -103,11 +105,17 @@ Open the first photo in **Undecided** and go through them with the keyboard. Whe
 
 **Similar** groups shots of the same scene taken within a minute of each other with the same camera. Photos without a capture date in the file are left out. Most groups are found by what the photos look like. That is a good guess but not a certain one, so for those, **B** in an open photo first shows the group in Compare, and **B** there keeps the best and goes on. Photos that have not been on the screen yet are never rejected this way: with more than four, **X** brings in the next one first. **Compare** shows up to four at once with linked zoom: 1–4 choose, X rejects and brings in the next, B keeps the best and rejects the rest.
 
+**Faces:** in Compare, press **E** or choose **Faces** to see one person close up in every photo, equally large. **E** again goes to the next person, from left to right, and after the last one back to the whole photos. The mouse wheel zooms all of them, and **Z** shows that person at 100%. People are matched by where they stand, not by who they are, so after people changed places it can be the wrong one: **Other face** under a photo takes the next. **Sharper face** or **Sharpest face** appears only when the difference is clear.
+
+**Closed eyes:** a photo in which someone may have closed eyes shows a small closed eye in the grid, and a note when it is open. This is a hint and no more. In tests it noticed about 7 of 10 pairs of closed eyes and was wrong about 1 in 100 open ones; laughing, looking down and poor light mislead it, and small or turned faces are not judged. Keepframe never rejects a photo because of it, and **B** keeps working as before.
+
+Faces are looked for in groups of similar shots, and in the photos you open, at about a second per photo. Only their places, how closed the eyes are and how sharp they are is saved, on this computer. Keepframe does not recognize people, and removing an event from the list deletes this too.
+
 **Find photos like this one** (S) shows everything in the event that looks like one photo, closest first, whenever it was taken and with whatever camera. **Esc** or **Back** returns.
 
 **Check picks** is for the end. It lists favorites that look alike, in case one of them is enough, and groups of similar shots where you rejected every one. **Compare** helps to choose; there, **B** keeps only the chosen photo and rejects the others of that set, favorites included. **Fine as it is** takes a set off the list until you close the app. Nothing is marked unless you do it.
 
-Keepframe looks at the photos in the background after opening an event, those taken close together first, and remembers the result. This uses a small image model that comes with the app and runs on the processor; no photo leaves the computer. It sees scenes, not people: two different people in front of the same wall can count as alike, and it does not know which photo is better.
+Keepframe looks at the photos in the background after opening an event, those taken close together first, and remembers the result. This uses small models that come with the app and run on the processor; no photo leaves the computer. It sees scenes, not people: two different people in front of the same wall can count as alike, and it does not know which photo is better.
 
 Everything runs on this computer, and the app refuses all web requests. **Project page** in the About window opens in your browser.
 

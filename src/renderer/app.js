@@ -33,7 +33,7 @@ const fmtLength = (s) => { const t = Math.round(s); const m = Math.floor(t / 60)
 const url = (p, size) => `photo://media/${size}/${p.id}?v=${p.key}`;
 
 const state = { folder: null, events: [], photos: new Map(), shown: [], view: 'all', selection: new Set(), anchor: null, busy: false, sort: 'new', scanning: null, groups: [], skipped: 0, error: null, token: 0, selected: 0,
-  sets: [], fine: new Set(), like: null, looksLeft: 0, looksOff: false };
+  sets: [], fine: new Set(), like: null, looksLeft: 0, looksOff: false, facesOff: false };
 
 // ---------- timeline grid ----------
 const HEAD = 48, GAP = 4;
@@ -246,19 +246,20 @@ function placeCell(b, p, index, col, y) {
   b.classList.toggle('selected', state.selection.has(p.id));
   b.classList.toggle('rejected', p.rejected);
   const count = p.group && state.view !== 'similar' ? p.group.length : 0;
-  b.setAttribute('aria-label', [p.name, fmtDay(p.time), p.video && `video ${fmtLength(p.duration)}`, p.live && 'Live', p.raw && 'RAW', count && `${count} similar photos`,
+  const shut = shutText(p);
+  b.setAttribute('aria-label', [p.name, fmtDay(p.time), p.video && `video ${fmtLength(p.duration)}`, p.live && 'Live', p.raw && 'RAW', count && `${count} similar photos`, shut,
     p.favorite && 'favorite', p.rejected && 'rejected', state.selection.has(p.id) && 'selected'].filter(Boolean).join(', '));
-  if (b.dataset.count !== String(count)) {
-    b.dataset.count = count;
+  if (b.dataset.tags !== `${count} ${shut}`) {
+    b.dataset.tags = `${count} ${shut}`;
     b.querySelector('.tags')?.remove();
-    if (count) {
-      const t = el('span', 'tag', count);
-      t.prepend(icon('stack'));
-      t.title = `${count} similar photos`;
-      const box = el('span', 'tags');
+    const box = el('span', 'tags');
+    for (const [name, text, title] of [shut && ['shut', '', shut], count && ['stack', count, `${count} similar photos`]].filter(Boolean)) {
+      const t = el('span', 'tag', text);
+      t.prepend(icon(name));
+      t.title = title;
       box.append(t);
-      b.append(box);
     }
+    if (box.children.length) b.append(box);
   }
   const mark = p.favorite ? 'heart' : p.rejected ? 'reject' : '';
   if (b.dataset.mark !== mark) {
@@ -483,7 +484,12 @@ async function scan() {
   state.scanning = null;
   refreshInPlace();
   checkConnected();
-  api.findSimilar().catch(() => {}); // groups fill in as photos are compared
+  // Groups fill in as photos are compared. Once they are known, their faces are looked for.
+  api.findSimilar().then(() => {
+    if (token !== state.token) return;
+    regroup();
+    wantFaces([...state.groups].sort((a, b) => b[0].time - a[0].time).flat(), false);
+  }).catch(() => {});
 }
 api.onBatch(({ token, photos, done, total }) => {
   if (token !== state.token) return;
@@ -524,6 +530,30 @@ api.onLooks(({ ids, looks, left, off }) => { // `looks` holds those of all ids, 
   state.looksOff = off;
   regroupSoon();
 });
+/** Have faces looked for in these photos. @param now they are on screen, so before any others */
+function wantFaces(photos, now) {
+  const ids = photos.filter((p) => !p.video && !p.faces).map((p) => p.id);
+  if (ids.length && !state.facesOff) api.findFaces(ids, now).catch(() => {});
+}
+api.onFaces(({ list, off }) => {
+  state.facesOff = off;
+  for (const { id, faces } of list) { const p = state.photos.get(id); if (p) p.faces = faces; }
+  if (comparing()) { if (off || list.some(({ id }) => compare.panes.has(id))) facesArrived(); }
+  else if (viewing()) showShut();
+  else if (!atHome()) draw();
+});
+/** What to say about closed eyes, or nothing. It is a guess, so it never marks a photo by itself. */
+function shutText(p) {
+  const n = facing.shutCount(p.faces);
+  if (!n) return '';
+  if (n > 1) return `${n} people may have their eyes closed`;
+  return facing.people(p.faces).length > 1 ? 'One person may have their eyes closed' : 'Eyes may be closed';
+}
+function showShut() {
+  const text = shutText(current());
+  $('v-shut').hidden = !text;
+  $('v-shut').replaceChildren(...(text ? [icon('shut'), text] : []));
+}
 function regroupSoon() {
   hashTimer ??= setTimeout(() => {
     hashTimer = null;
@@ -882,6 +912,9 @@ function show() {
   $('v-actual').hidden = p.video;
   $('v-compare').hidden = $('v-like').hidden = p.video;
   showMark();
+  showShut();
+  clearTimeout(viewer.faceTimer); // not for photos that are only passed by
+  viewer.faceTimer = setTimeout(() => { if (viewing() && !comparing() && current() === p) wantFaces([p], true); }, 400);
   drawStrip();
   $('prev').disabled = viewer.at === 0;
   $('next').disabled = viewer.at === viewer.list.length - 1;
@@ -1477,11 +1510,11 @@ new ResizeObserver(() => { if (viewing() && viewer.actual) placeActual($('full')
 const SHORTCUTS = [
   ['Anywhere', [['?', 'Show this list'], ['F11', 'Full screen on or off'], ['Ctrl Z', 'Undo a mark or a move'], ['Ctrl + / − / 0', 'Everything larger, smaller, normal']]],
   ['Photo', [['P', 'Favorite, go to next'], ['X', 'Reject, go to next'], ['U', 'Clear mark, go to next'], ['F', 'Favorite on or off'], ['B', 'Keep the best of its similar shots, go on'],
-    ['C', 'Compare similar shots'], ['S', 'Find photos like this one'], ['← / →', 'Previous, next'], ['Z', 'Actual size, 100%'], ['+ / − / 0', 'Zoom in, out, fit'], ['I', 'Details'], ['L', 'Play a Live Photo'], ['Space', 'Play or pause a video'],
+    ['C', 'Compare similar shots, and faces'], ['S', 'Find photos like this one'], ['← / →', 'Previous, next'], ['Z', 'Actual size, 100%'], ['+ / − / 0', 'Zoom in, out, fit'], ['I', 'Details'], ['L', 'Play a Live Photo'], ['Space', 'Play or pause a video'],
     ['M', 'Copy to a folder'], ['Shift M', 'Move to a folder'], ['Delete', 'Move to trash'], ['Esc', 'Leave full screen, then close']]],
   ['Grid', [['P', 'Favorite'], ['X', 'Reject'], ['U', 'Clear mark'], ['F', 'Favorite on or off'], ['Enter', 'Open the photo'], ['C', 'Compare'], ['S', 'Find photos like this one'], ['Space', 'Select'], ['Shift arrows', 'Select a range'], ['Ctrl A', 'Select all in this view'],
     ['Ctrl F', 'Search file names'], ['M', 'Copy to a folder'], ['Shift M', 'Move to a folder'], ['Delete', 'Move to trash'], ['Esc', 'Clear selection, or go back']]],
-  ['Compare', [['1 / 2 / 3 / 4', 'Choose a photo'], ['← / →', 'Choose the one beside it'], ['B', 'Keep the best, reject the rest'], ['X', 'Reject, bring in the next'], ['P', 'Favorite'], ['F', 'Favorite on or off'], ['U', 'Clear mark'], ['Z', 'Actual size, 100%'], ['+ / − / 0', 'Zoom in, out, fit'], ['Esc', 'Close']]],
+  ['Compare', [['1 / 2 / 3 / 4', 'Choose a photo'], ['← / →', 'Choose the one beside it'], ['E', 'Faces close up, then the next person'], ['Shift E', 'The person before'], ['B', 'Keep the best, reject the rest'], ['X', 'Reject, bring in the next'], ['P', 'Favorite'], ['F', 'Favorite on or off'], ['U', 'Clear mark'], ['Z', 'Actual size, 100%'], ['+ / − / 0', 'Zoom in, out, fit'], ['Esc', 'Leave the faces, then close']]],
 ];
 $('keys-list').append(...SHORTCUTS.map(([title, rows]) => {
   const section = el('section'), list = el('dl');
@@ -1537,7 +1570,7 @@ document.addEventListener('keydown', (e) => {
   const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
   const toFolder = e.shiftKey ? moveToFolder : copyToFolder;
   let actions;
-  if (comparing()) actions = { [key]: compareKey(key) };
+  if (comparing()) actions = { [key]: compareKey(key, e.shiftKey) };
   else if (viewing()) {
     actions = {
       ...(!e.target.closest('button') || e.target.id === 'close' ? { ' ': togglePlay } : {}),

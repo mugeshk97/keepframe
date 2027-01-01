@@ -13,3 +13,7 @@ The photos are in the public domain (CC0). Dates, cameras and file names were ch
 - [Tropical Flowers](https://stocksnap.io/photo/tropical-flowers-CQ65DG3KJA) by Bernard Spragg
 - [Fishing Boat](https://stocksnap.io/photo/fishing-boat-K2BB88COI1) by Johannes Plenio
 - [Nature Water](https://stocksnap.io/photo/nature-water-MQJCVJQXRX) by Markus Spiske
+
+# Photo in the tests
+
+`test/face.jpg` is cut from NASA's portrait of the astronaut Eileen Collins, which is in the public domain. NASA does not endorse this app.

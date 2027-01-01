@@ -18,6 +18,7 @@
   <symbol id="i-more" viewBox="0 0 24 24"><path d="M6 12v.1M12 12v.1M18 12v.1"/></symbol>
   <symbol id="i-copy" viewBox="0 0 24 24"><path d="M3 6h6l2 2h10v11H3zM12 10.5v6M9 13.5h6"/></symbol>
   <symbol id="i-compare" viewBox="0 0 24 24"><path d="M3 5h8v14H3zM13 5h8v14h-8z"/></symbol>
+  <symbol id="i-shut" viewBox="0 0 24 24"><path d="M3 10c2.4 3 5.4 4.5 9 4.5s6.600-1.500 9-4.500M12 14.500V18M6.500 13l-1.700 2.800M17.500 13l1.700 2.800"/></symbol>
   <symbol id="i-like" viewBox="0 0 24 24"><path d="M4 15V4h11M8 8h9v4M8 8v9h3M20.5 20.5l-2.6-2.6"/><circle cx="15.5" cy="15.5" r="3.4"/></symbol>
   <symbol id="i-stack" viewBox="0 0 24 24"><path d="M4 8h12v12H4zM8 4h12v12"/></symbol>
   <symbol id="i-reject" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8.5 8.5 7 7M15.5 8.5l-7 7"/></symbol>
@@ -140,6 +141,7 @@
     <p id="stage-msg" hidden></p>
     <p id="stage-note" class="note" role="status" hidden></p>
     <span id="stage-mark" aria-hidden="true"></span>
+    <p id="v-shut" class="tag" role="status" hidden></p>
     <button id="prev" class="icon nav" aria-label="Previous photo"><svg aria-hidden="true"><use href="#i-prev"/></svg></button>
     <button id="next" class="icon nav" aria-label="Next photo"><svg aria-hidden="true"><use href="#i-next"/></svg></button>
     <div id="bar">
@@ -172,7 +174,10 @@
   <header>
     <button id="c-close" class="icon" aria-label="Close" title="Close (Esc)"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
     <p id="c-title" role="status"></p>
-    <p class="keys">1–4 choose, B keep best, X reject, Z 100%, Ctrl+Z undo</p>
+    <p class="keys">1–4 choose, B keep best, X reject, E faces, Z 100%</p>
+    <button id="c-prev" class="icon" aria-label="Previous person" title="Previous person (Shift+E)" hidden><svg aria-hidden="true"><use href="#i-prev"/></svg></button>
+    <button id="c-next" class="icon" aria-label="Next person" title="Next person (E)" hidden><svg aria-hidden="true"><use href="#i-next"/></svg></button>
+    <button id="c-faces" class="text" aria-pressed="false" title="Close-ups of one person in every photo (E)">Faces</button>
     <button id="c-actual" class="icon wide" aria-label="1:1, actual size" title="Actual size, 100% (Z)">1:1</button>
   </header>
   <div id="panes"></div>
@@ -215,6 +220,7 @@
 </dialog>
 <div id="toast" role="alert" hidden></div>
 <script src="../similar.js"></script>
+<script src="../facing.js"></script>
 <script src="../filter.js"></script>
 <script src="app.js"></script>
 <script src="compare.js"></script>
