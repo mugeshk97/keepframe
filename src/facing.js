@@ -49,8 +49,12 @@
       const score = pairs.length - pairs.reduce((sum, n) => sum + n.off, 0) / (pairs.length || 1) * 0.5 - Math.min(moved, 20) * 0.04;
       if (score > best.score) best = { score, pairs, moved };
     }
-    const alone = from.length === 1 && to.length === 1;
-    if (best.pairs.length === 1 && !alone && best.moved > 1.5) return from.map(() => null);
+    if (from.length === 1 && to.length === 1) return [to[0]];
+    // People who moved can fall into each other's places by chance. So most have to fit, and
+    // closely, and with only one or two of them the camera must hardly have moved as well.
+    const n = best.pairs.length, off = best.pairs.reduce((sum, pair) => sum + pair.off, 0) / n;
+    const most = n >= 0.6 * Math.min(from.length, people(to).length);
+    if (!most || off > 0.35 || best.moved > ([0, 0.8, 1.5][n] ?? 4)) return from.map(() => null);
     return from.map((_, i) => { const n = best.pairs.find((pair) => pair.i === i); return n ? to[n.j] : null; });
   }
 

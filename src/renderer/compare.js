@@ -102,7 +102,7 @@ function renderCompare() {
     pane.querySelector('.other').hidden = !faces || facing.people(p.faces).length < (faces[i] ? 2 : 1);
     const lost = pane.querySelector('.lost');
     lost.hidden = !faces || Boolean(faces[i]);
-    lost.textContent = p.faces ? 'This person was not found here' : 'Looking for faces…';
+    lost.textContent = p.faces ? (p.faces.length ? 'Not clear who this is here. Choose Other face.' : 'No faces were found here') : 'Looking for faces…';
   });
   $('panes').dataset.count = shown.length;
   const people = compare.face?.list.length;

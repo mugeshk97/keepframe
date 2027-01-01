@@ -1106,6 +1106,15 @@ test('it gives up when it is not clear who is who', () => {
   assert.deepEqual(facing.match([aFace(0.1, 0.1)], [only]), [only]); // one person in each
 });
 
+test('people who moved are not taken for each other', () => {
+  const before = [aFace(0.1, 0.3), aFace(0.3, 0.25), aFace(0.5, 0.32), aFace(0.7, 0.28)];
+  const after = [aFace(0.15, 0.6), aFace(0.4, 0.1, 0.13), aFace(0.62, 0.5, 0.08), aFace(0.85, 0.15)];
+  assert.deepEqual(facing.match(before, after), [null, null, null, null]);
+  assert.deepEqual(facing.match(before.slice(0, 2), [aFace(0.45, 0.3), aFace(0.8, 0.6)]), [null, null]);
+  const still = [aFace(0.12, 0.31), aFace(0.31, 0.24)]; // two people who only moved a little
+  assert.deepEqual(facing.match(before.slice(0, 2), still), still);
+});
+
 test('a face is called sharper only when that is clear', () => {
   const sharp = (...v) => aFace(0, 0, 0.1, { sharp: v });
   assert.deepEqual([...facing.sharper([sharp(0.5, 0.4), sharp(0.5, 0.1), null])], [0]);
