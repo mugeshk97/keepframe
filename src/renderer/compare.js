@@ -1,7 +1,7 @@
 'use strict';
 // Side-by-side comparison. Uses the helpers defined in app.js.
 const PANES = 4;
-const compare = { list: [], out: new Set(), active: null, zoom: 1, actual: false, u: 0.5, v: 0.5, all: false, panes: new Map() };
+const compare = { list: [], out: new Set(), active: null, zoom: 1, actual: false, u: 0.5, v: 0.5, all: false, then: null, panes: new Map() };
 const comparing = () => !$('compare').hidden;
 /** Photos still in the running, of which the first four are on screen. */
 const contenders = () => compare.list.filter((p) => !compare.out.has(p.id));
@@ -14,7 +14,7 @@ function openCompare(photos, all = false) {
   const open = list.filter((p) => !p.rejected);
   Object.assign(compare, {
     list, out: new Set(open.length >= 2 ? list.filter((p) => p.rejected).map((p) => p.id) : []),
-    zoom: 1, actual: false, u: 0.5, v: 0.5, active: null, all,
+    zoom: 1, actual: false, u: 0.5, v: 0.5, active: null, all, then: null,
   });
   stopVideo();
   $('compare').hidden = false;
@@ -150,7 +150,18 @@ async function compareReject(p) {
   if (contenders().length < 2) { toast('This is the last photo left. Press B to keep it.'); return; }
   if (await setMark([p], 'rejected')) { compare.out.add(p.id); renderCompare(); }
 }
-async function compareBest(p) { if (await keepBest(p, compare.list, compare.all)) closeCompare(); }
+/** Keep one and reject the rest, but never photos that were only thought to be alike and not seen yet. */
+async function compareBest(p) {
+  const unseen = contenders().length - PANES;
+  if (unseen > 0 && (compare.all || compare.list.some((q) => q.group?.loose))) {
+    toast(`${plural(unseen, 'photo')} of this set ${unseen === 1 ? 'has' : 'have'} not been shown yet. Press X to reject one and bring in the next.`);
+    return;
+  }
+  const { then } = compare;
+  if (!(await keepBest(p, compare.list, compare.all))) return;
+  closeCompare();
+  then?.();
+}
 
 function compareKey(key) {
   const shown = contenders().slice(0, PANES);

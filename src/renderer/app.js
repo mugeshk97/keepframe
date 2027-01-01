@@ -1213,10 +1213,14 @@ async function best() {
   const { group } = p;
   if (group.loose) { // matched only by its look, so nothing is rejected unseen
     compareCurrent();
+    compare.then = () => { if (viewing()) goPast(group); };
     toast('These only look alike. Check them, then press B to keep the best one.');
     return;
   }
   if (!(await keepBest(p, group)) || !viewing() || current() !== p) return;
+  goPast(group);
+}
+function goPast(group) {
   const to = viewer.list.findIndex((q, i) => i > viewer.at && !group.includes(q));
   if (to >= 0) step(to - viewer.at);
 }
@@ -1472,7 +1476,7 @@ new ResizeObserver(() => { if (viewing() && viewer.actual) placeActual($('full')
 // ' ' separates keys pressed together, ' / ' alternatives.
 const SHORTCUTS = [
   ['Anywhere', [['?', 'Show this list'], ['F11', 'Full screen on or off'], ['Ctrl Z', 'Undo a mark or a move'], ['Ctrl + / − / 0', 'Everything larger, smaller, normal']]],
-  ['Photo', [['P', 'Favorite, go to next'], ['X', 'Reject, go to next'], ['U', 'Clear mark, go to next'], ['F', 'Favorite on or off'], ['B', 'Keep as best, reject its similar shots'],
+  ['Photo', [['P', 'Favorite, go to next'], ['X', 'Reject, go to next'], ['U', 'Clear mark, go to next'], ['F', 'Favorite on or off'], ['B', 'Keep the best of its similar shots, go on'],
     ['C', 'Compare similar shots'], ['S', 'Find photos like this one'], ['← / →', 'Previous, next'], ['Z', 'Actual size, 100%'], ['+ / − / 0', 'Zoom in, out, fit'], ['I', 'Details'], ['L', 'Play a Live Photo'], ['Space', 'Play or pause a video'],
     ['M', 'Copy to a folder'], ['Shift M', 'Move to a folder'], ['Delete', 'Move to trash'], ['Esc', 'Leave full screen, then close']]],
   ['Grid', [['P', 'Favorite'], ['X', 'Reject'], ['U', 'Clear mark'], ['F', 'Favorite on or off'], ['Enter', 'Open the photo'], ['C', 'Compare'], ['S', 'Find photos like this one'], ['Space', 'Select'], ['Shift arrows', 'Select a range'], ['Ctrl A', 'Select all in this view'],

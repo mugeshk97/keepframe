@@ -50,7 +50,7 @@ The license of each package below is in its own folder, except where noted.
 | Electron | MIT (`LICENSE.electron.txt` in the app's folder) |
 | Chromium and the libraries in it, including its FFmpeg library | Various, listed in `LICENSES.chromium.html` in the app's folder |
 | sharp, detect-libc | Apache-2.0 |
-| @litertjs/core 2.6.0 and @litertjs/wasm-utils by Google, which contain the LiteRT engine with XNNPACK | Apache-2.0 (text in `src/model/LICENSE`) |
+| @litertjs/core 2.6.0 and @litertjs/wasm-utils by Google, which contain the LiteRT engine | Apache-2.0 (text in `src/model/LICENSE`). XNNPACK, Eigen and other libraries inside it are under BSD, MIT, MPL-2.0 and similar licenses, listed in `src/model/ENGINE-NOTICES.txt` |
 | MobileNet V3 small, the image embedding model published by Google for MediaPipe (`src/model/mobilenet_v3_small.tflite`) | Apache-2.0, as stated in the file itself (text in `src/model/LICENSE`) |
 | exiftool-vendored, batch-cluster, luxon, he, @img/colour, @emnapi/runtime, @types/luxon | MIT |
 | @photostructure/tz-lookup | CC0-1.0 |

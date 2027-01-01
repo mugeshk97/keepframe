@@ -81,7 +81,7 @@ Open the first photo in **Undecided** and go through them with the keyboard. Whe
 | F | Favorite on/off | Favorite on/off |
 | M | Copy to a folder | Copy to a folder |
 | Shift + M | Move to a folder | Move to a folder |
-| B | Keep as best, reject its similar shots, go on | |
+| B | Keep as best, reject its similar shots, go on (after a look in Compare if they only look alike) | |
 | C | Compare similar shots | Compare |
 | S | Find photos like this one | Find photos like this one |
 | Z | 100% at the mouse, kept while browsing | |
@@ -101,7 +101,7 @@ Open the first photo in **Undecided** and go through them with the keyboard. Whe
 | Esc | Leave full screen, then close | Clear selection, or go back |
 | I, + / - / 0 | Details, zoom | |
 
-**Similar** groups shots of the same scene taken within a minute of each other with the same camera. Photos without a capture date in the file are left out. Most groups are found by what the photos look like. That is a good guess but not a certain one, so for those, **B** in an open photo first shows the group in Compare, and **B** there keeps the best. **Compare** shows up to four at once with linked zoom: 1–4 choose, X rejects and brings in the next, B keeps the best and rejects the rest.
+**Similar** groups shots of the same scene taken within a minute of each other with the same camera. Photos without a capture date in the file are left out. Most groups are found by what the photos look like. That is a good guess but not a certain one, so for those, **B** in an open photo first shows the group in Compare, and **B** there keeps the best and goes on. Photos that have not been on the screen yet are never rejected this way: with more than four, **X** brings in the next one first. **Compare** shows up to four at once with linked zoom: 1–4 choose, X rejects and brings in the next, B keeps the best and rejects the rest.
 
 **Find photos like this one** (S) shows everything in the event that looks like one photo, closest first, whenever it was taken and with whatever camera. **Esc** or **Back** returns.
 
