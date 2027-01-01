@@ -8,6 +8,7 @@ const el = (tag, cls, text) => {
 };
 const icon = (name) => {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('aria-hidden', 'true'); // the button or label says it in words
   const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
   use.setAttribute('href', `#i-${name}`);
   svg.append(use);
@@ -216,10 +217,11 @@ function placeCell(b, p, index, col, y) {
   b.index = index;
   b.style.cssText = `left:${col * (s + GAP)}px;top:${y}px;width:${s}px;height:${s}px`;
   b.tabIndex = index === state.selected ? 0 : -1;
-  b.setAttribute('aria-label', `${p.name}, ${fmtDay(p.time)}${p.favorite ? ', favorite' : ''}${p.rejected ? ', rejected' : ''}${state.selection.has(p.id) ? ', selected' : ''}`);
   b.classList.toggle('selected', state.selection.has(p.id));
   b.classList.toggle('rejected', p.rejected);
   const count = p.group && state.view !== 'similar' ? p.group.length : 0;
+  b.setAttribute('aria-label', [p.name, fmtDay(p.time), p.video && `video ${fmtLength(p.duration)}`, p.live && 'Live', p.raw && 'RAW', count && `${count} similar photos`,
+    p.favorite && 'favorite', p.rejected && 'rejected', state.selection.has(p.id) && 'selected'].filter(Boolean).join(', '));
   if (b.dataset.count !== String(count)) {
     b.dataset.count = count;
     b.querySelector('.tags')?.remove();
