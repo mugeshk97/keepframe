@@ -120,7 +120,7 @@ Faces are looked for in groups of similar shots, and in the photos you open, at 
 
 Expect mistakes. In a public family album of 589 photos, 6 of 851 faces that were seen from the front ended up with the wrong person, and nearly all faces of a person were together. Faces from the side do worse, above all those of young children, who are mixed up at times. Relatives can be too. Faces less than 32 pixels wide, people beyond the 20 largest faces of a photo, and videos are left out. So look through the photos before you share or delete anything by person.
 
-Looking through the photos takes about two seconds each, so about an hour for 2,000, and up to some 800 MB of memory while it runs. You can go on working, and it continues where it was after a restart.
+Looking through the photos takes two to three seconds each, so an hour and a half for 2,000 photos of 12 megapixels, and 500 to 800 MB of memory while it runs. You can go on working, and it continues where it was after a restart.
 
 To compare faces, Keepframe saves 128 numbers for each, made by a model that comes with the app, and a small picture of every person in the list. In many places, such descriptions of faces count as sensitive personal data. They stay on this computer in the app's data folder, are never used across events, and are deleted, along with the names, by **Stop and delete…** or when you remove the event from the list. Names are not written into photos or `.xmp` files.
 

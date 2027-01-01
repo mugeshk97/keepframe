@@ -2,6 +2,7 @@
 const path = require('path');
 const { fork } = require('child_process');
 
+const MANY = 150; // files after which a process starts anew, as the memory it holds grows slowly
 const IDLE = 30000; // the model takes some 200 MB, so it is let go when there is nothing to do
 
 /** Runs models in a process of its own, started when first needed. */
@@ -18,11 +19,13 @@ class ModelProcess {
   start() {
     const worker = fork(path.join(__dirname, this.script), this.args, { serialization: 'advanced', stdio: ['ignore', 'ignore', 'ignore', 'ipc'] });
     this.worker = worker;
+    this.done = 0;
     worker.on('message', ({ id, result, error, fatal }) => {
       if (fatal) this.fail(fatal);
       const job = this.jobs.get(id);
       this.jobs.delete(id);
       if (job) { if (error) job.reject(new Error(error)); else job.resolve(result); }
+      this.done++;
       this.rest();
     });
     const gone = () => {
@@ -44,7 +47,8 @@ class ModelProcess {
 
   rest() {
     clearTimeout(this.timer);
-    if (!this.jobs.size) { this.timer = setTimeout(() => this.stop(), IDLE); this.timer.unref(); }
+    if (this.jobs.size) return;
+    if (this.done >= MANY) this.stop(); else { this.timer = setTimeout(() => this.stop(), IDLE); this.timer.unref(); }
   }
 
   run(file, option) {

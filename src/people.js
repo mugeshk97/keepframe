@@ -111,7 +111,8 @@ class People {
       b.name ??= a.name;
       for (const map of [this.state.of, this.state.sure]) for (const key of Object.keys(map)) if (map[key] === from) map[key] = into;
       for (const key of Object.keys(this.state.not)) {
-        const left = this.state.not[key].filter((id) => id !== from && !(id === into && this.state.sure[key] === into));
+        const all = this.state.not[key].map((id) => (id === from ? into : id));
+        const left = [...new Set(all)].filter((id) => !(id === into && this.state.sure[key] === into));
         if (left.length) this.state.not[key] = left; else delete this.state.not[key];
       }
       delete this.state.people[from];

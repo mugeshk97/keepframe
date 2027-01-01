@@ -1266,6 +1266,21 @@ test('names, joining and taking photos away last, and can be undone', (t) => {
   assert.ok(list().list.every((p) => !p.name));
 });
 
+test('a photo taken away from someone stays away after joining them with another', (t) => {
+  const people = new People(path.join(tmp(t), 'event'));
+  const photos = Array.from({ length: 6 }, (_, i) => ({ id: `p${i}`, key: '1-1' }));
+  photos.forEach((p, i) => people.add(p, [pack(aPrint(1, 0.3, i))]));
+  const faces = people.faces(photos);
+  people.settle(faces, [0, 0, 0, 1, 1, 1]); // the same person, twice in the list
+  const who = () => people.list(photos, () => [aFace(0.1, 0.1, 0.2)]).who;
+  const one = who().p0[0], two = who().p3[0];
+  people.remove(one, [photos[1]]);
+  people.join(one, two);
+  const now = people.faces(photos);
+  people.settle(now, require('../src/grouping').people({ faces: now }));
+  assert.deepEqual(who(), { p0: [two], p2: [two], p3: [two], p4: [two], p5: [two] });
+});
+
 test('the people of an event come along to another folder, or are forgotten', (t) => {
   const { dir, people, photos, list } = withPeople(t);
   const [one] = list().who.a;
