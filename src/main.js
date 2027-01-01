@@ -256,7 +256,7 @@ async function start() {
     const to = path.resolve(choice.filePaths[0]);
     return exclusive(async () => {
       events.checkFree(folder, to);
-      const { known, moves } = to === folder ? { known: 0, moves: [] } : await library.findMoved(folder, to);
+      const { known, moves } = to === folder ? { known: 0, moves: [] } : await library.findMoved(folder, to, (progress) => send('file-progress', progress));
       if (known && !moves.length) throw new Error(`none of this event's photos are in “${path.basename(to) || to}”. Choose the event's own folder, not the one around it`);
       if (moves.length < known) {
         const { response } = await dialog.showMessageBox(win, {

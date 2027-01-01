@@ -552,6 +552,7 @@ async function choose() {
 async function locateEvent(folder) {
   if (waitForFiles()) return;
   state.busy = true; // the folder window is open
+  fileVerb = 'Looking for files, checked';
   let result;
   await changeEvents(async () => {
     try { result = await api.locateEvent(folder); } finally { state.busy = false; }

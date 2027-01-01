@@ -511,9 +511,9 @@ class Library {
   // ---- a folder that was moved or renamed outside the app ----
   /**
    * Look in another folder for the files known from this one. Changes nothing.
-   * @returns { known, moves } how many were known, and [{ from, to, was, key }] for those found
+   * @returns { known, moves } how many should be there, and [{ from, to, was, key }] for those found
    */
-  async findMoved(from, to) {
+  async findMoved(from, to, onProgress = () => {}) {
     const prefix = from.endsWith(path.sep) ? from : from + path.sep;
     // Not only the index: a scan empties it while a drive's folder is there without the drive.
     const known = new Map();
@@ -523,6 +523,8 @@ class Library {
     const files = [...known].filter(([file]) => file.startsWith(prefix));
     const moves = [];
     let next = 0;
+    let done = 0;
+    let last = Date.now();
     const lane = async () => {
       while (next < files.length) {
         const [file, was] = files[next++];
@@ -531,10 +533,14 @@ class Library {
           const stat = await fs.stat(target);
           if (stat.isFile() && await isSameFile(was, this.index.get(file), target, stat, this.readTags)) moves.push({ from: file, to: target, was, key: keyOf(stat) });
         } catch { /* not there, or unreadable */ }
+        if (++done === files.length || Date.now() - last > 300) { last = Date.now(); onProgress({ done, total: files.length }); }
       }
     };
     await Promise.all(Array.from({ length: 16 }, lane));
-    return { known: files.length, moves };
+    // Marks outlive photos that were deleted, so those alone are not missed unless there is nothing else to go by.
+    const listed = files.filter(([file]) => this.index.has(file)).length;
+    const extra = moves.filter((m) => !this.index.has(m.from)).length;
+    return { known: listed ? listed + extra : files.length, moves };
   }
 
   /** Give the found files what was known of them. The old entries stay until dropMoved. */

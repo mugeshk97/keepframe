@@ -977,3 +977,17 @@ test('an event keeps its settings when its folder is found again', () => {
   assert.throws(() => events.relocate(old, path.resolve('/p/Other')), /already in the list as “Other”/);
   assert.equal(events.current.folder, old);
 });
+
+test('a marked photo that was deleted long ago does not count as missing', async (t) => {
+  const { data, from, to, library } = await markedEvent(t);
+  fs.rmSync(path.join(from, 'good.jpg'));
+  await library.scan(from, () => {});
+  fs.renameSync(from, to);
+  const seen = [];
+  const found = await library.findMoved(from, to, (p) => seen.push(p));
+  assert.deepEqual([found.known, found.moves.length], [2, 2]);
+  assert.deepEqual(seen.at(-1), { done: 3, total: 3 });
+  library.carry(found.moves);
+  library.dropMoved(found.moves);
+  assert.deepEqual(await marksIn(data, to), { 'bad.jpg': 'rejected', 'open.jpg': null });
+});
