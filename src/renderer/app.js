@@ -105,7 +105,7 @@ function refresh() {
   }
   for (const b of document.querySelectorAll('[data-view]')) {
     b.lastElementChild.textContent = all.filter(VIEWS[b.dataset.view]).length.toLocaleString();
-    b.setAttribute('aria-pressed', b.dataset.view === state.view);
+    setCurrent(b, b.dataset.view === state.view);
   }
   relayout();
   renderMonths();
@@ -131,6 +131,10 @@ function groupOf(p) {
   if (state.sort === 'camera') return { key: p.camera, label: p.camera || 'Unknown camera' };
   return { key: '', label: state.sort === 'size' ? 'Largest first' : 'By name' };
 }
+
+/** Mark the one shown among the buttons of a list. */
+function setCurrent(b, on) { if (on) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current'); }
+$('loading').append(...Array.from({ length: 60 }, () => el('i')));
 
 function relayout() {
   const width = $('scroll').clientWidth - 32;
@@ -180,7 +184,8 @@ function draw() {
       const key = `h${item.start}`;
       wanted.add(key);
       if (!nodes.has(key)) {
-        const h = el('div', 'head', item.label);
+        const h = el('div', 'head');
+        h.append(el('h2', '', item.label));
         const pick = el('button', '', 'Select');
         pick.setAttribute('aria-label', `Select ${item.label}`);
         pick.onclick = () => toggleGroup(item);
@@ -324,7 +329,7 @@ function renderMonths() {
     const m = dayKey(p.time).slice(0, 7);
     if (m !== month) {
       month = m;
-      if (m.slice(0, 4) !== year) { year = m.slice(0, 4); box.append(el('h3', '', year)); }
+      if (m.slice(0, 4) !== year) { year = m.slice(0, 4); box.append(el('h2', '', year)); }
       button = el('button', 'side', fmtMonth(p.time));
       button.dataset.month = m;
       button.append(el('span', '', '0'));
@@ -338,7 +343,7 @@ function renderMonths() {
 function markMonth(scrollTop) {
   if (!isTimeline() || !layout.items.length) return;
   const m = dayKey(state.shown[layout.items[itemAt(scrollTop + 1)].start].time).slice(0, 7);
-  for (const b of $('months').querySelectorAll('.side')) b.classList.toggle('now', b.dataset.month === m);
+  for (const b of $('months').querySelectorAll('.side')) setCurrent(b, b.dataset.month === m);
 }
 
 // ---------- status, scanning ----------
@@ -364,6 +369,11 @@ function renderStatus() {
     $('s-fav').textContent = picked.every((p) => p.favorite) ? 'Remove favorite' : 'Favorite';
     $('s-reject').textContent = picked.every((p) => p.rejected) ? 'Remove reject' : 'Reject';
   }
+
+  // Counting up is for the eye only: read aloud, it would never stop.
+  $('status').setAttribute('aria-live', s ? 'off' : 'polite');
+  $('scroll').setAttribute('aria-busy', Boolean(s));
+  $('loading').hidden = !s || state.shown.length > 0;
 
   const empty = $('empty');
   empty.hidden = state.shown.length > 0 || Boolean(s);
@@ -505,7 +515,7 @@ function renderEvents() {
     go.lastChild.textContent = !e.connected ? 'not connected' : e.total === undefined ? ''
       : e.total === 0 ? 'empty' : e.left === 0 ? 'done' : `${e.left.toLocaleString()} left`;
     go.classList.toggle('off', !e.connected);
-    go.setAttribute('aria-pressed', e === open);
+    setCurrent(go, e === open);
     more.setAttribute('aria-label', `Edit ${e.name}`);
     more.title = 'Rename or remove';
   });
@@ -534,7 +544,7 @@ async function choose() {
     try { result = await api.addEvent(); } finally { state.busy = false; }
     return result;
   }, true);
-  if (added) $('event-list').querySelector('[aria-pressed=true]')?.scrollIntoView({ block: 'nearest' });
+  if (added) $('event-list').querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest' });
 }
 function editEvent(folder) {
   const event = state.events.find((e) => e.folder === folder);
@@ -603,12 +613,14 @@ function renderHome() {
   // The latest first, as that is most likely the one to go on with.
   const list = [...state.events].sort((a, b) => (b.opened || 0) - (a.opened || 0));
   $('cards').replaceChildren(...list.map(cardFor));
+  const [last] = list;
+  if (last?.opened && last.connected && last.left) $('cards').firstChild.classList.add('lead');
   const card = focused && [...$('cards').children].find((c) => c.dataset.folder === focused);
   if (card) card.querySelector(more ? '.more' : '.go').focus();
   else if (focused && $('hello').hidden) $('cards').querySelector('.go')?.focus(); // that event was removed
 }
 function cardFor(e) {
-  const card = el('div', e.connected ? 'card' : 'card off');
+  const card = el('li', e.connected ? 'card' : 'card off');
   card.dataset.folder = e.folder;
   const go = el('button', 'go'), cover = el('span', 'cover'), body = el('span', 'body');
   cover.append(icon('folder'));
@@ -625,6 +637,7 @@ function cardFor(e) {
   bar.append(done);
   body.append(el('b', '', e.name), el('small', '', datesOf(e)), bar, el('span', 'state', !e.connected ? 'Not connected' : !known ? 'Not started'
     : !e.total ? 'No photos' : !e.left ? `Done, ${e.total.toLocaleString()} decided` : `${e.left.toLocaleString()} of ${e.total.toLocaleString()} left`));
+  body.append(el('span', 'resume', 'Continue'));
   go.append(cover, body);
   go.title = e.folder;
   go.onclick = () => openEvent(e.folder);
@@ -776,7 +789,7 @@ function show() {
 function showCaption() {
   const p = current();
   const group = p.group?.length > 1 ? `   ${p.group.indexOf(p) + 1} of ${p.group.length} similar` : '';
-  $('caption').textContent = `${viewer.at + 1} of ${viewer.list.length}   ${p.name}   ${fmtFull(p.time)}${group}`;
+  $('caption').replaceChildren(el('b', '', p.name), ...[`${viewer.at + 1} of ${viewer.list.length}`, fmtFull(p.time), group.trim()].filter(Boolean).flatMap((t) => [' ', el('span', '', t)]));
 }
 /** The open photo's similar shots, or else it and the next photo. */
 function compareCurrent() {

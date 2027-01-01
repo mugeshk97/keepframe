@@ -61,11 +61,11 @@
       <button id="s-clear" class="text">Clear selection</button>
     </header>
     <header id="toolbar">
-      <p id="status" role="status"></p>
+      <p id="status" role="status" aria-live="polite"></p>
       <button id="select-all" class="text" title="Select all (Ctrl+A)">Select all</button>
       <button id="save-picks" class="text" title="Write .xmp files that other photo apps can read" hidden>Save picks…</button>
       <button id="rescan" class="text">Rescan</button>
-      <label>Sort by
+      <label><span id="sort-label">Sort by</span>
         <select id="sort">
           <option value="new">Newest first</option>
           <option value="old">Oldest first</option>
@@ -82,7 +82,7 @@
       <select id="f-camera" aria-label="Camera"></select>
       <button id="f-clear" class="text" hidden>Clear filters</button>
     </div>
-    <div id="scroll"><div id="grid"></div></div>
+    <div id="view"><div id="scroll"><div id="grid"></div></div><div id="loading" aria-hidden="true" hidden></div></div>
     <div id="empty" hidden><svg id="welcome"><use href="#logo-mark"/></svg><h1></h1><p></p><button class="primary">Add folder</button></div>
   </main>
 </div>
@@ -96,7 +96,7 @@
   <div class="page">
     <h1 id="home-title">Your events</h1>
     <p id="home-sum" role="status"></p>
-    <div id="cards"></div>
+    <ul id="cards"></ul>
   </div>
 </section>
 

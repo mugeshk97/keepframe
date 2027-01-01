@@ -148,6 +148,15 @@ async function start() {
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },
   });
   win.once('ready-to-show', () => win.show());
+  // Without a menu, making everything larger or smaller needs its own keys.
+  win.webContents.on('before-input-event', (e, { type, key, control, meta, alt }) => {
+    if (type !== 'keyDown' || !(control || meta) || alt) return;
+    const { zoomFactor: now } = win.webContents;
+    const next = key === '+' || key === '=' ? now * 1.1 : key === '-' ? now / 1.1 : key === '0' ? 1 : null;
+    if (next === null) return;
+    e.preventDefault();
+    win.webContents.zoomFactor = Math.min(2, Math.max(0.7, next));
+  });
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', (e) => e.preventDefault());
   app.on('second-instance', () => { if (win.isMinimized()) win.restore(); win.focus(); });

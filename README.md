@@ -4,7 +4,7 @@
 
 **Come home with 2,000 photos, keep the best 100.** Keepframe is a fast, keyboard-driven desktop app for sorting the photos of an event: go through them one by one, compare similar shots side by side, copy your picks to a folder and trash the rest.
 
-![An event in Keepframe, with favorites and a rejected photo](docs/events.png)
+![An event in Keepframe, with favorites and rejected photos](docs/events.png)
 
 - **Opens iPhone photos:** HEIC, Live Photos and HEVC videos, as well as JPEG, RAW and more
 - **One list for all your events,** wherever their folders are, showing how many photos are left to decide
@@ -60,7 +60,7 @@ On Ubuntu 24.04 and later, Electron's sandbox helper must belong to root. Run th
 
 The first time you open Keepframe, a welcome page explains the steps and lets you practise on four pretend photos. You can see it again under **About > How it works**.
 
-After that it opens on **Home**, which shows every event with a picture, its dates and how much is left to decide, the last one you opened first. The picture is one of your favorites once you have some. **Home** at the top of the sidebar brings you back at any time.
+After that it opens on **Home**, which shows every event with a picture, its dates and how much is left to decide, the last one you opened first. If that one is not finished, it is the large one at the top, with **Continue**. The picture is one of your favorites once you have some. **Home** at the top of the sidebar brings you back at any time.
 
 Keep each event in its own folder, anywhere on this computer. **Add folder…** puts it in the **Events** list (you can choose several at once), where it stays. Click an event to show only its photos, so marks, search and **Select all** never reach into another.
 
@@ -89,6 +89,7 @@ Open the first photo in **Undecided** and go through them with the keyboard. Whe
 | Ctrl + click | | Add or remove one |
 | Ctrl + A | | Select all in this view |
 | Ctrl + F | | Search file names |
+| Ctrl + plus, minus, 0 | Make the whole window larger, smaller or normal | The same |
 | Space | Play / pause a video | |
 | L | Play a Live Photo | |
 | Esc | Close | Clear selection |
