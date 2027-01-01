@@ -61,16 +61,16 @@ async function loadModel(file) {
 /**
  * Answer the files that the app sends, one after the other.
  * @param ready what has to be loaded first
- * @param work async (loaded, file) => the answer
+ * @param work async (loaded, file, option) => the answer
  */
 function serve(ready, work) {
   try { os.setPriority(10); } catch { /* only a courtesy to what is on screen */ }
   ready.catch((err) => process.send({ fatal: err.message || 'it could not be started' }));
   let queue = ready.catch(() => {});
-  process.on('message', ({ id, file }) => {
+  process.on('message', ({ id, file, option }) => {
     queue = queue.then(async () => {
       let reply;
-      try { reply = { id, result: await work(await ready, file) }; } catch (err) { reply = { id, error: err.message || 'It did not work' }; }
+      try { reply = { id, result: await work(await ready, file, option) }; } catch (err) { reply = { id, error: err.message || 'It did not work' }; }
       process.send(reply);
     });
   });

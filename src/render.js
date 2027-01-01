@@ -51,4 +51,15 @@ async function render({ source, kind, size, out, orientation }) {
   await fs.rename(tmp, out);
 }
 
-module.exports = { render, fingerprint };
+/** A small picture of one face. @param box its place, as shares of the photo */
+async function portrait({ source, box, out }) {
+  const { width: W, height: H } = (await sharp(source).metadata()).autoOrient;
+  const side = Math.min(W, H, Math.round(Math.max(box.w * W, box.h * H) * 1.5));
+  const place = (middle, size) => Math.round(Math.max(0, Math.min(size - side, middle * size - side / 2)));
+  const tmp = `${out}.${process.pid}.tmp`;
+  await sharp(source, { failOn: 'none' }).autoOrient().extract({ left: place(box.x + box.w / 2, W), top: place(box.y + box.h / 2, H), width: side, height: side })
+    .resize(240, 240).webp({ quality: 85 }).toFile(tmp);
+  await fs.rename(tmp, out);
+}
+
+module.exports = { render, fingerprint, portrait };

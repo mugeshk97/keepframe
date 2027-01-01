@@ -624,4 +624,4 @@ class Library {
   }
 }
 
-module.exports = { Library, summarize };
+module.exports = { Library, summarize, idOf };

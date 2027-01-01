@@ -10,6 +10,7 @@
 - **One list for all your events,** wherever their folders are, showing how many photos are left to decide
 - **Finds similar shots,** also when people moved or you stepped aside, and compares up to four at once with linked zoom
 - **Shows faces close up:** the same person from every shot side by side, with a hint when one is sharper or has closed eyes
+- **Finds people, if you want:** see all photos of one person, give them a name, and copy them to a folder to share
 - **Checks your picks:** favorites that look alike, and moments where you kept nothing
 - **Works with your editor:** RAW and JPEG count as one photo, and your picks can be saved for Lightroom, darktable and digiKam
 - **Private:** no account and no uploads. Everything stays on your computer
@@ -105,17 +106,29 @@ Open the first photo in **Undecided** and go through them with the keyboard. Whe
 
 **Similar** groups shots of the same scene taken within a minute of each other with the same camera. Photos without a capture date in the file are left out. Most groups are found by what the photos look like. That is a good guess but not a certain one, so for those, **B** in an open photo first shows the group in Compare, and **B** there keeps the best and goes on. Photos that have not been on the screen yet are never rejected this way: with more than four, **X** brings in the next one first. **Compare** shows up to four at once with linked zoom: 1–4 choose, X rejects and brings in the next, B keeps the best and rejects the rest.
 
-**Faces:** in Compare, press **E** or choose **Faces** to see one person close up in every photo, equally large. **E** again goes to the next person, from left to right, and after the last one back to the whole photos. The mouse wheel zooms all of them, and **Z** shows that person at 100%. People are matched by where they stand, not by who they are, so this works for shots taken from about the same spot. When people or the camera moved too much, Keepframe says that it is not clear, and **Other face** under that photo goes through the people in it. Use it too if the wrong person is shown. **Sharper face** or **Sharpest face** appears only when the difference is clear; slight blur is left to you.
+**Faces:** in Compare, press **E** or choose **Faces** to see one person close up in every photo, equally large. **E** again goes to the next person, from left to right, and after the last one back to the whole photos. The mouse wheel zooms all of them, and **Z** shows that person at 100%. People are matched by where they stand, so this works for shots taken from about the same spot. If you have turned on **People** for the event, they are matched by who they are instead, wherever that is known. When people or the camera moved too much, Keepframe says that it is not clear, and **Other face** under that photo goes through the people in it. Use it too if the wrong person is shown. **Sharper face** or **Sharpest face** appears only when the difference is clear; slight blur is left to you.
 
 **Closed eyes:** a photo in which someone may have closed eyes shows a small closed eye in the grid, and a note when it is open. This is a hint and no more. It misses some: in tests with portraits it noticed about 7 of 10 pairs of closed eyes. In group photos about half of its hints were wrong, mostly for people who were laughing, squinting or in poor light. Small and turned faces are not judged. Keepframe never rejects a photo because of it, and **B** keeps working as before.
 
-Faces are looked for in groups of similar shots, and in the photos you open, at about one to two seconds per photo. Only their places, how closed the eyes are and how sharp they are is saved, on this computer. Keepframe does not recognize people, and removing an event from the list deletes this too.
+Faces are looked for in groups of similar shots, and in the photos you open, at about one to two seconds per photo. Only their places, how closed the eyes are and how sharp they are is saved, on this computer. It does not say who someone is; for that, see **People**. Removing an event from the list deletes this too.
+
+**People** sorts the photos of an event by who is in them. It is off until you choose **People > Find people**, separately for every event. Everyone who is in at least two photos then appears with a picture and the number of their photos. Choose someone to see only those; every view, **Select all** and **Copy to folder…** follow, and **Esc** or **Back** returns to the list. **⋯** gives a person a name.
+
+- **Someone is there twice?** Give both the same name, and Keepframe asks whether to join them.
+- **A photo of someone else?** Select it while you look at a person's photos and choose **Not …**. It will not be put there again.
+- Ctrl + Z undoes the latest of these changes.
+
+Expect mistakes. In a public family album of 589 photos, 6 of 851 faces that were seen from the front ended up with the wrong person, and nearly all faces of a person were together. Faces from the side do worse, above all those of young children, who are mixed up at times. Relatives can be too. Faces less than 32 pixels wide, people beyond the 20 largest faces of a photo, and videos are left out. So look through the photos before you share or delete anything by person.
+
+Looking through the photos takes about two seconds each, so about an hour for 2,000, and up to some 800 MB of memory while it runs. You can go on working, and it continues where it was after a restart.
+
+To compare faces, Keepframe saves 128 numbers for each, made by a model that comes with the app, and a small picture of every person in the list. In many places, such descriptions of faces count as sensitive personal data. They stay on this computer in the app's data folder, are never used across events, and are deleted, along with the names, by **Stop and delete…** or when you remove the event from the list. Names are not written into photos or `.xmp` files.
 
 **Find photos like this one** (S) shows everything in the event that looks like one photo, closest first, whenever it was taken and with whatever camera. **Esc** or **Back** returns.
 
 **Check picks** is for the end. It lists favorites that look alike, in case one of them is enough, and groups of similar shots where you rejected every one. **Compare** helps to choose; there, **B** keeps only the chosen photo and rejects the others of that set, favorites included. **Fine as it is** takes a set off the list until you close the app. Nothing is marked unless you do it.
 
-Keepframe looks at the photos in the background after opening an event, those taken close together first, and remembers the result. This uses small models that come with the app and run on the processor; no photo leaves the computer. It sees scenes, not people: two different people in front of the same wall can count as alike, and it does not know which photo is better.
+Keepframe looks at the photos in the background after opening an event, those taken close together first, and remembers the result. This uses small models that come with the app and run on the processor; no photo leaves the computer. For **Similar** and **Find photos like this one** it sees scenes, not people: two different people in front of the same wall can count as alike, and it does not know which photo is better.
 
 Everything runs on this computer, and the app refuses all web requests. **Project page** in the About window opens in your browser.
 
@@ -133,7 +146,7 @@ To move instead, press **Shift + M**. Moved favorites stay favorites, and Ctrl +
 
 This follows how these apps describe or implement reading `.xmp` files, but has not been tried in the apps themselves yet. Please [report](https://github.com/mugeshk97/keepframe/issues) what you find.
 
-**Search and filters:** the bar above the photos narrows every view by words in the file name, by first and last day, and by camera. The counts on the left, **Select all** and the open photo's previous and next follow it.
+**Search and filters:** the bar above the photos narrows every view by words in the file name, by first and last day, by camera and, if it is turned on, by person. The counts on the left, **Select all** and the open photo's previous and next follow it.
 
 **Full screen** (F11, or the button above an open photo) leaves only the photo on the screen, with a small heart or cross in the corner once it is marked. Move the mouse to bring the buttons back. All keys keep working, and **I** still shows the details.
 

@@ -43,9 +43,21 @@ function faceIn(p) {
   if (chosen.has(key)) return chosen.get(key);
   if (p === from) return list[at];
   if (!p.faces) return null;
+  // Where people are looked for, by who it is. Else by how they stand together.
+  const who = from.people?.[from.faces.indexOf(list[at])];
+  const there = who ? p.people?.indexOf(who) ?? -1 : -1;
+  if (there >= 0 && p.faces[there]) return p.faces[there];
   p.match ??= new Map(); // by the photo it was compared with
   if (!p.match.has(from)) p.match.set(from, facing.match(list, p.faces, shapeOfPhoto(from), shapeOfPhoto(p)));
-  return p.match.get(from)[at];
+  const found = p.match.get(from)[at];
+  const is = found && p.people?.[p.faces.indexOf(found)];
+  return who && is ? null : found; // it is known to be someone else
+}
+/** The name of the person shown, if it has one. */
+function faceName() {
+  const { from, list, at } = compare.face;
+  const name = personOf(from.people?.[from.faces.indexOf(list[at])])?.name;
+  return name ? `${name}. ` : '';
 }
 /** Show the faces, or say why not. */
 function openFaces() {
@@ -106,7 +118,7 @@ function renderCompare() {
   });
   $('panes').dataset.count = shown.length;
   const people = compare.face?.list.length;
-  $('c-title').textContent = compare.waiting ? 'Looking for faces…' : people ? `Person ${compare.face.at + 1} of ${people}, from left to right`
+  $('c-title').textContent = compare.waiting ? 'Looking for faces…' : people ? `${faceName()}Person ${compare.face.at + 1} of ${people}, from left to right`
     : left.length > PANES ? `Comparing 4 of ${left.length}. Reject one to bring in the next.`
     : left.length === 1 ? 'One photo left' : `Comparing ${left.length} photos`;
   $('c-actual').setAttribute('aria-pressed', compare.actual && !compare.face);

@@ -53,6 +53,7 @@ The license of each package below is in its own folder, except where noted.
 | @litertjs/core 2.6.0 and @litertjs/wasm-utils by Google, which contain the LiteRT engine | Apache-2.0 (text in `src/model/LICENSE`). XNNPACK, Eigen and other libraries inside it are under BSD, MIT, MPL-2.0 and similar licenses, listed in `src/model/ENGINE-NOTICES.txt` |
 | MobileNet V3 small, the image embedding model published by Google for MediaPipe (`src/model/mobilenet_v3_small.tflite`) | Apache-2.0, as stated in the file itself (text in `src/model/LICENSE`) |
 | BlazeFace (`src/model/face_near.tflite`, `face_far.tflite`), Face Mesh V2 (`face_landmarks.tflite`) and Blendshape V2 (`face_blendshapes.tflite`), the face models published by Google for MediaPipe, unchanged | Apache-2.0, as stated in their model cards (text in `src/model/LICENSE`) |
+| SFace by Yaoyao Zhong and others, the face recognition model published in OpenCV Zoo (`src/model/face_identity.tflite`). Changed: converted from ONNX to the TensorFlow Lite format with 8-bit weights, by `scripts/convert-sface.py` | Apache-2.0 (text in `src/model/LICENSE`) |
 | The steps around these models in `src/faces.js`, which follow MediaPipe by The MediaPipe Authors | Apache-2.0 (text in `src/model/LICENSE`) |
 | exiftool-vendored, batch-cluster, luxon, he, @img/colour, @emnapi/runtime, @types/luxon | MIT |
 | @photostructure/tz-lookup | CC0-1.0 |

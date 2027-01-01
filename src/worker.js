@@ -1,5 +1,5 @@
 'use strict';
-const jobs = require('./render');
+const jobs = { ...require('./render'), people: require('./grouping').people };
 
 process.on('message', async (job) => {
   let error, result;

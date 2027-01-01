@@ -3,6 +3,7 @@
 // (see src/model). The steps around the models follow MediaPipe's Face Landmarker.
 const path = require('path');
 const sharp = require('./sharp');
+const { pack } = require('./grouping');
 
 // Two face finders: one for faces that fill much of the view, one for those further away.
 // Each answers for the cells of one or more grids, several times per cell.
@@ -113,7 +114,28 @@ function sharpness(image, roi, width, size) {
 const SIZES = [48, 96, 192, 384]; // widths of a face at which its sharpness is measured
 const MOST = 20; // faces judged per photo
 const SMALLEST = 0.02; // of the photo's longer side; what is smaller is a passer-by
+const KNOWABLE = 32; // pixels across a face below which it is not clear whose it is
 const READABLE = 50; // pixels across a face below which its eyes cannot be judged
+
+// Where the eyes, the tip of the nose and the corners of the mouth have to be in the picture
+// of a face that SFace is given, 112 pixels wide, and the points of a face that they are.
+const PLACES = [[38.2946, 51.6963], [73.5318, 51.5014], [56.0252, 71.7366], [41.5493, 92.3655], [70.7299, 92.2041]];
+const MARKS = [[33, 133], [362, 263], [1], [61], [291]];
+const PRINT = 112;
+
+/** The square of a photo that brings these five points closest to PLACES. */
+function upright(points) {
+  const mean = (list, n) => list.reduce((sum, p) => sum + p[n], 0) / list.length;
+  const [ax, ay, bx, by] = [mean(PLACES, 0), mean(PLACES, 1), mean(points, 0), mean(points, 1)];
+  let along = 0, across = 0, size = 0;
+  PLACES.forEach(([x, y], i) => {
+    const u = x - ax, v = y - ay, p = points[i][0] - bx, q = points[i][1] - by;
+    along += u * p + v * q; across += u * q - v * p; size += u * u + v * v;
+  });
+  const cos = along / size, sin = across / size; // turned and enlarged from PLACES to the photo
+  const u = PRINT / 2 - ax, v = PRINT / 2 - ay;
+  return { cx: bx + u * cos - v * sin, cy: by + u * sin + v * cos, side: PRINT * Math.hypot(cos, sin), angle: Math.atan2(sin, cos) };
+}
 
 class Faces {
   /** @param loadModel from litert.js */
@@ -123,6 +145,7 @@ class Faces {
     faces.far = { ...FAR, run: await loadModel(path.join(dir, 'face_far.tflite')) };
     faces.mesh = await loadModel(path.join(dir, 'face_landmarks.tflite'));
     faces.expression = await loadModel(path.join(dir, 'face_blendshapes.tflite'));
+    faces.identity = () => (faces.who ??= loadModel(path.join(dir, 'face_identity.tflite'))); // only when asked for
     return faces;
   }
 
@@ -165,8 +188,17 @@ class Faces {
     return { presence: presence[0], points, blink: [scores[BLINK_LEFT], scores[BLINK_RIGHT]], roi };
   }
 
+  /** What tells this face from others: 128 numbers of one byte each, see grouping.js. */
+  async print(image, points) {
+    const five = MARKS.map((list) => ['x', 'y'].map((k) => list.reduce((sum, i) => sum + points[i][k], 0) / list.length));
+    const run = await this.identity();
+    const [out] = await run(cut(image, upright(five), PRINT, 0, 255, false), [1, PRINT, PRINT, 3]);
+    const length = Math.hypot(...out);
+    return Int8Array.from(out, (v) => Math.max(-127, Math.min(127, Math.round(v / length * 400))));
+  }
+
   /** Everything worth keeping about the faces of a photo, largest first. See facing.js. */
-  async judge(image) {
+  async judge(image, who = false) { // who: also what tells them apart
     const long = Math.max(image.width, image.height);
     const boxes = (await this.detect(image, long * SMALLEST)).sort((a, b) => b.w * b.h - a.w * a.h).slice(0, MOST);
     const out = [];
@@ -188,6 +220,7 @@ class Faces {
         closed: readable ? Math.round(100 * Math.min(...blink)) / 100 : null,
         sharp: SIZES.map((size) => sharpness(image, roi, w, size)),
       });
+      if (who) out.at(-1).print = whole && w >= KNOWABLE ? pack(await this.print(image, points)) : null; // as text
     }
     return out;
   }

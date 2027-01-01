@@ -21,6 +21,12 @@ class Notes {
   get(name) { return this.map.get(name); }
   set(name, note) { this.map.set(name, note); this.changed = true; }
 
+  /** The photos have other names now. @param names a Map from old to new */
+  rename(names) {
+    this.map = new Map([...this.map].filter(([name]) => names.has(name)).map(([name, note]) => [names.get(name), note]));
+    this.changed = true;
+  }
+
   /** @param keep names of the photos still in the event */
   save(keep) {
     if (!this.changed) return;

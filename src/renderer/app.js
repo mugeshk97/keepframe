@@ -33,7 +33,8 @@ const fmtLength = (s) => { const t = Math.round(s); const m = Math.floor(t / 60)
 const url = (p, size) => `photo://media/${size}/${p.id}?v=${p.key}`;
 
 const state = { folder: null, events: [], photos: new Map(), shown: [], view: 'all', selection: new Set(), anchor: null, busy: false, sort: 'new', scanning: null, groups: [], skipped: 0, error: null, token: 0, selected: 0,
-  sets: [], fine: new Set(), like: null, looksLeft: 0, looksOff: false, facesOff: false };
+  sets: [], fine: new Set(), like: null, looksLeft: 0, looksOff: false, facesOff: false,
+  people: { list: [], total: 0, done: 0, off: false }, saidLast: false };
 
 // ---------- timeline grid ----------
 const HEAD = 48, GAP = 4;
@@ -57,12 +58,13 @@ const VIEWS = {
   rejected: (p) => p.rejected,
   check: (p) => Boolean(p.set),
   like: (p) => p.near !== undefined,
+  people: () => false, // it lists people instead
 };
 // Groups keep their own order, or they would fall apart.
 const ORDER = { similar: byGroup, check: (a, b) => a.set.at - b.set.at || a.set.photos.indexOf(a) - b.set.photos.indexOf(b), like: (a, b) => a.near - b.near };
-const isTimeline = () => !['check', 'like'].includes(state.view) && ( state.view === 'similar' || state.sort === 'new' || state.sort === 'old');
+const isTimeline = () => !['check', 'like', 'people'].includes(state.view) && ( state.view === 'similar' || state.sort === 'new' || state.sort === 'old');
 
-const NO_FILTER = { text: '', from: '', to: '', camera: null };
+const NO_FILTER = { text: '', from: '', to: '', camera: null, person: null };
 let filter = { ...NO_FILTER };
 /** Change part of the filter and show the result from the top. */
 function setFilter(change) {
@@ -89,8 +91,9 @@ function renderFilters() {
   }
   box.value = filter.camera === null ? '' : `=${filter.camera}`;
   for (const [id, on] of [['f-text', filter.text.trim()], ['f-from', filter.from], ['f-to', filter.to], ['f-camera', filter.camera !== null]]) $(id).classList.toggle('on', Boolean(on));
-  $('filters').hidden = !state.folder;
-  $('f-clear').hidden = !filtering();
+  $('filters').hidden = !state.folder || state.view === 'people';
+  renderPersonFilter();
+  $('f-clear').hidden = !filters.matcher({ ...filter, person: null }); // a person has a button to leave them
 }
 
 function refresh() {
@@ -109,12 +112,13 @@ function refresh() {
     for (const id of state.selection) if (!shown.has(id)) state.selection.delete(id);
   }
   for (const b of document.querySelectorAll('[data-view]')) {
-    b.lastElementChild.textContent = all.filter(VIEWS[b.dataset.view]).length.toLocaleString();
+    b.lastElementChild.textContent = b.dataset.view === 'people' ? (peopleOn() ? shownPeople().length.toLocaleString() : '') : all.filter(VIEWS[b.dataset.view]).length.toLocaleString();
     setCurrent(b, b.dataset.view === state.view);
   }
   relayout();
   renderMonths();
   renderStatus();
+  renderPeople();
 }
 
 function byGroup(a, b) {
@@ -360,6 +364,7 @@ function leaveLike() {
   if (state.shown.length) select(Math.max(0, at));
 }
 function setView(view) {
+  if (view === 'people') clearFilter(); // it lists everyone
   state.view = view;
   state.selection.clear();
   $('scroll').scrollTop = 0;
@@ -402,7 +407,9 @@ function renderStatus() {
   if (!s && filtering()) text = `${countOf(state.shown)} found`;
   if (!s && state.view === 'like') text = state.shown.length > 1 ? `${countOf(state.shown.slice(1))} like this one` : 'Nothing else here looks like this one';
   if (!s && state.looksLeft && ['like', 'similar', 'check'].includes(state.view)) text += `. Still comparing ${plural(state.looksLeft)}…`;
-  $('like-back').hidden = state.view !== 'like';
+  if (!s && state.view === 'people') text = peopleStatus();
+  $('sort-box').hidden = state.view === 'people';
+  $('like-back').hidden = state.view !== 'like' && filter.person === null;
   $('status').textContent = state.folder ? text : '';
   $('rescan').hidden = !state.folder;
   $('save-picks').hidden = !state.photos.size || Boolean(s);
@@ -415,6 +422,8 @@ function renderStatus() {
   $('s-all').hidden = n === state.shown.length;
   if (n) {
     const picked = selectedPhotos();
+    $('s-not').hidden = filter.person === null;
+    $('s-not').textContent = `Not ${callPerson(personOf(filter.person), 'this person')}`;
     $('s-like').hidden = n !== 1 || picked[0]?.video;
     $('s-compare').hidden = picked.filter((p) => !p.video).length < 2;
     $('s-fav').textContent = picked.every((p) => p.favorite) ? 'Remove favorite' : 'Favorite';
@@ -427,7 +436,7 @@ function renderStatus() {
   $('loading').hidden = !s || state.shown.length > 0;
 
   const empty = $('empty');
-  empty.hidden = state.shown.length > 0 || Boolean(s);
+  empty.hidden = state.shown.length > 0 || Boolean(s) || (state.view === 'people' && !state.error && state.photos.size > 0);
   const [title, body, button] = !state.folder
     ? ['Add your first event', 'Choose the folder of an event. You can add as many as you like, from anywhere on this computer. Subfolders are included.', true]
     : state.error ? ['This event could not be opened', state.error, true]
@@ -441,6 +450,7 @@ function renderStatus() {
           ? ['Nothing to check', 'No favorites look alike, and something was kept of every group of similar shots that is decided.', false]
           : ['No picks yet', 'Once you have marked photos, favorites that look alike and groups where nothing was kept appear here.', false],
         like: ['Nothing found', 'The photo is no longer in this event.', false],
+        people: ['', '', false], // has a page of its own
         rejected: ['No rejected photos', 'Open a photo and press X to reject it and move on.', false],
       }[state.view]
         : ['No photos or videos in this folder', 'Neither this folder nor its subfolders contain supported files.', false];
@@ -490,6 +500,7 @@ async function scan() {
     regroup();
     wantFaces([...state.groups].sort((a, b) => b[0].time - a[0].time).flat(), false);
   }).catch(() => {});
+  if (peopleOn() && !state.error) api.findPeople().catch(() => {});
 }
 api.onBatch(({ token, photos, done, total }) => {
   if (token !== state.token) return;
@@ -578,6 +589,8 @@ function setEvents({ list, current: folder }, open = false) {
   hideHome();
   if (folder === state.folder) { renderEvents(); return; }
   state.folder = folder;
+  state.people = { list: [], total: 0, done: 0, off: false };
+  state.saidLast = false;
   clearFilter();
   $('scroll').scrollTop = 0;
   scan();
@@ -1148,6 +1161,7 @@ function renderKey(p, d) {
   const rows = [];
   const row = (name, value, note) => { if (value) rows.push([name, value, note]); };
   row('Taken', fmtFull(p.time), p.dateSource.startsWith('file') ? `No capture date in the photo; using ${p.dateSource}` : null);
+  row('People', namesIn(p).join(', '));
   row('Camera', p.camera, d?.lens);
   if (d) {
     row('Exposure', [d.exposure && `${d.exposure} s`, d.aperture && `f/${d.aperture}`, d.iso && `ISO ${d.iso}`].filter(Boolean).join('   '), d.flash && `Flash: ${d.flash}`);
@@ -1221,6 +1235,7 @@ async function setMarks(changes) {
     toast(`The change was not saved: ${message(err)}`);
     return false;
   }
+  state.saidLast = false;
   for (const [p, mark] of changes) { p.favorite = mark === 'favorite'; p.rejected = mark === 'rejected'; }
   marksChanged();
   return true;
@@ -1260,6 +1275,7 @@ function goPast(group) {
 
 async function undo() {
   if (state.busy || $('confirm').open) return;
+  if (state.saidLast) { await undoPeople(); return; }
   state.busy = true;
   let result;
   try { result = await api.undo(); } catch (err) { toast(`Could not undo: ${message(err)}`); return; } finally { state.busy = false; }
@@ -1342,6 +1358,7 @@ async function trash(photos) {
   } finally {
     state.busy = false;
   }
+  state.saidLast = false;
   const moved = new Set(result.moved);
   for (const id of moved) { state.photos.delete(id); state.selection.delete(id); }
   const gone = countOf(photos.filter((p) => moved.has(p.id)));
@@ -1352,7 +1369,7 @@ async function trash(photos) {
 }
 
 /** Photos that came from elsewhere have to be compared first. */
-function compareNew(photos) { if (photos.length) api.findSimilar().catch(() => {}); }
+function compareNew(photos) { if (photos.length) api.findSimilar().then(() => peopleOn() && api.findPeople()).catch(() => {}); }
 
 /** Update the grid or viewer after photos were trashed or moved away. */
 function leaveView(moved) {
@@ -1403,6 +1420,7 @@ async function moveToFolder(photos) {
     state.busy = false;
   }
   if (!result) return; // cancelled
+  state.saidLast = false;
   const moved = new Set(result.moved);
   for (const id of moved) { state.photos.delete(id); state.selection.delete(id); }
   for (const p of result.added) state.photos.set(p.id, p);
@@ -1451,7 +1469,8 @@ $('s-compare').onclick = () => openCompare(selectedPhotos());
 $('v-compare').onclick = compareCurrent;
 $('s-like').onclick = () => findLike(selectedPhotos()[0]);
 $('v-like').onclick = () => findLike(current());
-$('like-back').onclick = leaveLike;
+$('like-back').onclick = () => { if (state.view === 'like') leaveLike(); else leavePerson(); };
+$('s-not').onclick = () => notThem(selectedPhotos());
 $('v-actual').onclick = () => { pointer = null; toggleActual(); };
 $('s-copy').onclick = () => copyToFolder(selectedPhotos());
 $('v-copy').onclick = () => copyToFolder([current()]);
@@ -1562,6 +1581,7 @@ document.addEventListener('keydown', (e) => {
   }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f' && state.folder && !viewing() && !comparing()) {
     e.preventDefault();
+    if (state.view === 'people') setView('all');
     $('f-text').select();
     return;
   }
@@ -1591,6 +1611,7 @@ document.addEventListener('keydown', (e) => {
     };
     const targets = many ? selectedPhotos() : onCell ? [state.shown[state.selected]] : [];
     actions = {
+      ...(filter.person !== null && { Escape: leavePerson }),
       ...(state.view === 'like' && { Escape: leaveLike }),
       ...(fullScreen && { Escape: () => api.setFullScreen(false) }),
       ...(many && { Escape: clearSelection, c: () => openCompare(selectedPhotos()) }),
@@ -1609,9 +1630,9 @@ document.addEventListener('keydown', (e) => {
   if (actions?.[key]) { e.preventDefault(); actions[key](); }
 });
 
-(async () => {
+window.addEventListener('DOMContentLoaded', async () => { // once the other scripts are there
   const events = await api.events();
   state.events = events.list;
   refresh();
   if (events.direct && events.current) setEvents(events, true); else showHome();
-})();
+});

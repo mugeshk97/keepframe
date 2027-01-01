@@ -47,14 +47,14 @@ class ModelProcess {
     if (!this.jobs.size) { this.timer = setTimeout(() => this.stop(), IDLE); this.timer.unref(); }
   }
 
-  run(file) {
+  run(file, option) {
     if (this.broken || this.closed) return Promise.reject(new Error('The model is not available'));
     clearTimeout(this.timer);
     if (!this.worker) this.start();
     return new Promise((resolve, reject) => {
       const id = ++this.next;
       this.jobs.set(id, { resolve, reject });
-      this.worker.send({ id, file }, () => {}); // a failure to send is followed by 'exit'
+      this.worker.send({ id, file, option }, () => {}); // a failure to send is followed by 'exit'
     });
   }
 
@@ -74,8 +74,11 @@ class FaceFinder extends ModelProcess {
   constructor(models = path.join(__dirname, 'model')) {
     super('face-worker.js', [models], 'Faces cannot be found');
   }
-  /** The faces in a picture, largest first, as described in facing.js. */
-  find(file) { return this.run(file); }
+  /**
+   * The faces in a picture, largest first, as described in facing.js.
+   * @param who whether to add `print` to each, by which people can be told apart
+   */
+  find(file, who = false) { return this.run(file, who); }
 }
 
 module.exports = { Embedder, FaceFinder };

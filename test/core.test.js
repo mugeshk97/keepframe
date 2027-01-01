@@ -1185,3 +1185,126 @@ test('faces are found with their eyes and sharpness, near, far and turned', asyn
   assert.deepEqual([...facing.sharper([clear, grainy])], []); // grain is not sharpness
   assert.deepEqual(none, []);
 });
+
+// ---- people ----
+const { group, pack } = require('../src/grouping');
+/** A made-up print of a person: the same numbers with a little noise, different for everyone. */
+function aPrint(person, noise = 0.3, seed = 1) {
+  const random = (n) => { const x = Math.sin(n * 12.9898) * 43758.5453; return (x - Math.floor(x)) * 2 - 1; };
+  return Int8Array.from({ length: 128 }, (_, i) => 60 * random(person * 1000 + i) + 60 * noise * random(seed * 7919 + person * 31 + i));
+}
+const shape = (groups) => [...groups].map((g) => groups.indexOf(g)); // the same for the same division
+
+test('faces are sorted into people, also in batches', () => {
+  const faces = Array.from({ length: 60 }, (_, i) => ({ photo: `p${i}`, print: aPrint(i % 5, 0.5, i) }));
+  const wanted = faces.map((_, i) => i % 5);
+  assert.deepEqual(shape(group(faces)), wanted);
+  assert.deepEqual(shape(group(faces, { batch: 7 })), wanted);
+  assert.deepEqual([...group([])], []);
+});
+
+test('nobody is twice in one photo, and what the user said is kept', () => {
+  const a = (photo, more) => ({ photo, print: aPrint(1, 0.3, photo.length), ...more });
+  assert.deepEqual(shape(group([a('x'), a('x')])), [0, 1]);
+  assert.deepEqual(shape(group([a('x'), a('zzz', { sure: '7' })])), [0, 0]);
+  assert.deepEqual(shape(group([a('yy', { not: ['7'] }), a('zzz', { sure: '7' })])), [0, 1]);
+  assert.deepEqual(shape(group([a('x', { sure: '7' }), a('yy', { sure: '8' })])), [0, 1]);
+  const other = { photo: 'w', print: aPrint(2), sure: '7' };
+  assert.deepEqual(shape(group([a('x', { sure: '7' }), other])), [0, 0]);
+});
+
+const { People, nameOf } = require('../src/people');
+const withPeople = (t) => {
+  const dir = path.join(tmp(t), 'event');
+  const photos = ['a', 'b', 'c', 'd', 'e'].map((id) => ({ id, key: '1-1' }));
+  const people = new People(dir);
+  const who = { a: [1, 2], b: [1], c: [2, 1], d: [2, 3], e: [] }; // 3 is there only once
+  for (const p of photos) people.add(p, who[p.id].map((n, i) => pack(aPrint(n, 0.3, i + p.id.charCodeAt(0)))));
+  const regroup = (q = people) => { const faces = q.faces(photos); q.settle(faces, require('../src/grouping').people({ faces })); };
+  const faces = () => [aFace(0.1, 0.1, 0.2), aFace(0.6, 0.1, 0.2)];
+  const list = (q = people) => q.list(photos, faces);
+  regroup();
+  return { dir, photos, people, regroup, list };
+};
+
+test('people are listed once they are in two photos, and keep their number', (t) => {
+  const { people, regroup, list, photos } = withPeople(t);
+  const first = list();
+  assert.equal(first.list.length, 2);
+  const [[one, two]] = [first.who.a];
+  assert.deepEqual(first.who, { a: [one, two], b: [one], c: [two, one], d: [two, null] });
+  regroup();
+  assert.deepEqual(list(), first);
+  assert.ok(people.has(photos[4]) && !people.has({ id: 'a', key: '2-2' })); // a changed file is looked at again
+});
+
+test('names, joining and taking photos away last, and can be undone', (t) => {
+  const { dir, people, regroup, list, photos } = withPeople(t);
+  const [one, two] = list().who.a;
+  people.rename(one, '  Asha ');
+  people.savePrints(photos);
+  const again = new People(dir);
+  assert.equal(list(again).list.find((p) => p.id === one).name, 'Asha');
+
+  people.remove(one, [photos[1]]);
+  assert.equal(list().who.b, undefined);
+  regroup();
+  assert.equal(list().who.b, undefined); // not put back, however alike
+  assert.equal(list().who.a[0], one);
+  assert.ok(people.undo());
+  assert.deepEqual(list().who.b, [one]);
+
+  people.join(two, one);
+  regroup();
+  assert.deepEqual(list().list.map((p) => [p.id, p.name]), [[one, 'Asha']]);
+  assert.deepEqual(list().who.d, [one, null]);
+  assert.throws(() => people.rename(two, 'x'), /no longer/);
+  people.undo();
+  assert.equal(list().list.length, 2);
+  people.undo(); // the name
+  assert.equal(people.undo(), false);
+  assert.ok(list().list.every((p) => !p.name));
+});
+
+test('the people of an event come along to another folder, or are forgotten', (t) => {
+  const { dir, people, photos, list } = withPeople(t);
+  const [one] = list().who.a;
+  people.rename(one, 'Asha');
+  const moved = photos.slice(0, 4).map((p) => ({ id: `new-${p.id}`, key: '2-1' }));
+  people.follow(new Map(moved.map((p, i) => [nameOf(photos[i]), nameOf(p)])));
+  const now = people.list(moved, () => [aFace(0.1, 0.1, 0.2), aFace(0.6, 0.1, 0.2)]);
+  assert.equal(now.who['new-b'][0], one);
+  assert.equal(now.list.find((p) => p.id === one).name, 'Asha');
+  assert.ok(people.has(moved[0]) && !people.has(photos[0]));
+  people.forget();
+  assert.ok(!fs.existsSync(dir));
+  people.save(); // work that was still going on must not bring it back
+  people.savePrints(moved);
+  assert.ok(!fs.existsSync(dir));
+});
+
+test('photos can be narrowed to one person', () => {
+  const { matcher } = require('../src/filter');
+  const only = matcher({ text: '', from: '', to: '', camera: null, person: '3' });
+  assert.deepEqual([{ people: ['3'] }, { people: [null, '4'] }, {}].map(only), [true, false, false]);
+});
+
+test('a face is described for telling people apart only when asked, and a portrait shows it', async (t) => {
+  const { FaceFinder } = require('../src/embedder');
+  const { portrait } = require('../src/render');
+  const sharp = require('../src/sharp');
+  const dir = tmp(t), file = path.join(__dirname, 'face.jpg'), finder = new FaceFinder();
+  t.after(() => finder.close());
+  const turned = path.join(dir, 'turned.jpg'), small = path.join(dir, 'small.jpg'), out = path.join(dir, 'face.webp');
+  await sharp(file).modulate({ brightness: 0.7 }).rotate(12, { background: '#555' }).jpeg().toFile(turned);
+  await sharp(file).resize(60).extend({ top: 300, left: 300, right: 300, bottom: 300, background: '#555' }).jpeg().toFile(small);
+  const [[plain], [a], [b], [c]] = await Promise.all([finder.find(file), finder.find(file, true), finder.find(turned, true), finder.find(small, true)]);
+  assert.ok(!('print' in plain));
+  assert.equal(c?.print ?? null, null); // too few pixels to say
+  const [p, q] = [a, b].map((f) => new Int8Array(Buffer.from(f.print, 'base64')));
+  const dot = (u, v) => u.reduce((sum, x, i) => sum + x * v[i], 0);
+  assert.ok(dot(p, q) / Math.sqrt(dot(p, p) * dot(q, q)) > 0.8);
+  await portrait({ source: file, box: a, out });
+  const { width, height } = await sharp(out).metadata();
+  assert.deepEqual([width, height], [240, 240]);
+});

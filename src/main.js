@@ -5,7 +5,7 @@ const fsp = require('fs/promises');
 const os = require('os');
 const path = require('path');
 const { ExifTool } = require('exiftool-vendored');
-const { Library } = require('./library');
+const { Library, idOf } = require('./library');
 const { Pool } = require('./pool');
 const { kindOf, mimeOf } = require('./formats');
 const { moveAll } = require('./move');
@@ -16,6 +16,7 @@ const { candidates } = require('./similar');
 const { Embedder, FaceFinder } = require('./embedder');
 const { Looks } = require('./looks');
 const { Notes } = require('./notes');
+const { People, nameOf } = require('./people');
 const { dataFolder } = require('./datadir');
 const { Events, isConnected, coverName } = require('./events');
 const { serveFile } = require('./serve');
@@ -46,7 +47,8 @@ async function start() {
   const coverDir = path.join(data, 'covers');
   const lookDir = path.join(data, 'looks');
   const faceDir = path.join(data, 'faces');
-  for (const dir of [thumbDir, fullDir, coverDir, lookDir, faceDir]) fs.mkdirSync(dir, { recursive: true });
+  const peopleDir = path.join(data, 'people');
+  for (const dir of [thumbDir, fullDir, coverDir, lookDir, faceDir, peopleDir]) fs.mkdirSync(dir, { recursive: true });
   for (const dir of [thumbDir, fullDir]) {
     // Left behind if the app closed while a picture was being written.
     for (const name of fs.readdirSync(dir)) if (/\.(tmp|jpg)$/.test(name)) fs.rmSync(path.join(dir, name), { force: true });
@@ -121,6 +123,7 @@ async function start() {
         if (!events.list.some((e) => coverName(e.folder) === id)) return new Response(null, { status: 404 });
         return new Response(await fsp.readFile(path.join(coverDir, id)), { headers: { 'content-type': 'image/webp', 'cache-control': 'no-store' } });
       }
+      if (size === 'face') return new Response(await fsp.readFile(await portraitOf(id)), { headers: { 'content-type': 'image/webp', 'cache-control': 'max-age=31536000, immutable' } });
       if (!['thumb', 'full', 'clip', 'converted', 'stream'].includes(size)) return new Response(null, { status: 404 });
       const photo = library.get(id); // only photos in the opened folder can be read
       if (size === 'clip') {
@@ -199,7 +202,7 @@ async function start() {
   const eventList = async () => ({
     current: events.current?.folder ?? null,
     list: await Promise.all(events.list.map(async (e) => ({
-      folder: e.folder, name: e.name, left: e.left, total: e.total, first: e.first, last: e.last, opened: e.opened,
+      folder: e.folder, name: e.name, people: Boolean(e.people), left: e.left, total: e.total, first: e.first, last: e.last, opened: e.opened,
       cover: e.cover ? `${coverName(e.folder)}?v=${e.cover}` : null, connected: await isConnected(e.folder),
     }))),
   });
@@ -230,6 +233,7 @@ async function start() {
   function openEvent(folder) {
     if (folder === events.current?.folder) return;
     events.open(folder);
+    closePeople();
     scanned = false;
     library.history = [];
   }
@@ -277,7 +281,9 @@ async function start() {
       if (to !== folder) {
         const [old, now] = [folder, to].map((f) => path.join(coverDir, coverName(f)));
         try { fs.renameSync(old, now); } catch { /* it had none */ }
-        for (const dir of [lookDir, faceDir]) fs.rmSync(path.join(dir, coverName(folder)), { force: true }); // made again for the new paths
+        fs.rmSync(path.join(lookDir, coverName(folder)), { force: true }); // made again for the new paths
+        carryPeople(folder, to, moves);
+        fs.rmSync(path.join(faceDir, coverName(folder)), { force: true });
       }
       events.relocate(folder, to);
       library.dropMoved(moves);
@@ -293,7 +299,8 @@ async function start() {
     refuseWhileWorking();
     if (folder === events.current?.folder) { scanned = false; library.history = []; }
     events.remove(folder);
-    for (const dir of [coverDir, lookDir, faceDir]) fs.rmSync(path.join(dir, coverName(folder)), { force: true });
+    if (people?.dir === path.join(peopleDir, coverName(folder))) closePeople(true);
+    for (const dir of [coverDir, lookDir, faceDir, peopleDir]) fs.rmSync(path.join(dir, coverName(folder)), { recursive: true, force: true });
     return eventList();
   });
 
@@ -420,7 +427,7 @@ async function start() {
   // Only for the photos the window asks for: this takes about a second each.
   const FACES = 'faces/1'; // change it when other models or measures are used
   let faces = null;
-  let soon = [], later = [], looking = false;
+  let soon = [], later = [], rest = [], looking = false; // rest: everything else, when people are looked for
   const saveFaces = () => {
     if (!faces || !scanned || faces.file !== path.join(faceDir, coverName(library.root))) return;
     try { faces.save(new Set([...library.photos.values()].map((p) => `${p.id}-${p.key}`))); } catch (err) { console.error(`The faces found were not saved: ${err.message}`); }
@@ -439,33 +446,42 @@ async function start() {
     if (looking) return;
     looking = true;
     let saved = Date.now();
-    while ((soon.length || later.length) && !win.isDestroyed()) {
+    while ((soon.length || later.length || rest.length) && !win.isDestroyed()) {
       const waited = soon.length > 0; // for someone, so the photo will be shown as well
-      const { id, key, notes } = soon.shift() ?? later.shift();
+      const unasked = !waited && !later.length;
+      const { id, key, notes } = soon.shift() ?? later.shift() ?? rest.shift();
       const photo = library.photos.get(id);
       // Another event was opened, or the file has changed.
       if (!photo || photo.key !== key || notes !== faces) continue;
       const name = `${id}-${key}`;
       let found = notes.get(name);
-      if (!found) {
+      const open = people, who = Boolean(open && !open.has(photo));
+      if (!found || who) {
         try {
-          found = await withPicture(photo, waited, (file) => faceFinder.find(file));
+          const all = await withPicture(photo, waited, (file) => faceFinder.find(file, who));
+          if (who) open.add(photo, all.map((f) => f.print));
+          found = all.map(({ print, ...face }) => face);
           notes.set(name, found);
-        } catch { found = []; } // a damaged photo simply has none
+        } catch { found ??= []; if (who && !faceFinder.broken) open.failed.add(name); } // a damaged photo simply has none
       }
-      if (faceFinder.broken) { soon = []; later = []; }
-      if (notes === faces && !win.isDestroyed()) send('faces', { list: [{ id, faces: found }], off: faceFinder.broken });
-      if (Date.now() - saved > 30000) { saveFaces(); saved = Date.now(); }
+      if (faceFinder.broken) { soon = []; later = []; rest = []; }
+      if (who && open === people) peopleFound();
+      if (!unasked && notes === faces && !win.isDestroyed()) send('faces', { list: [{ id, faces: found }], off: faceFinder.broken });
+      if (Date.now() - saved > 30000) { saveFaces(); if (scanned) people?.savePrints([...library.photos.values()]); saved = Date.now(); }
     }
     saveFaces();
+    if (scanned) people?.savePrints([...library.photos.values()]);
     looking = false;
+  }
+  function openFaces() {
+    const file = path.join(faceDir, coverName(library.root));
+    if (faces?.file !== file) faces = new Notes(file, FACES);
   }
   /** @param now whether someone is waiting for these. The others are done after them. */
   ipcMain.handle('find-faces', (_e, ids, now) => {
     if (!library.root) return;
     if (faceFinder.broken) { send('faces', { list: [], off: true }); return; }
-    const file = path.join(faceDir, coverName(library.root));
-    if (faces?.file !== file) faces = new Notes(file, FACES);
+    openFaces();
     const photos = ids.map((id) => library.photos.get(id)).filter(Boolean);
     const known = photos.filter((p) => faces.get(`${p.id}-${p.key}`));
     if (known.length) send('faces', { list: known.map((p) => ({ id: p.id, faces: faces.get(`${p.id}-${p.key}`) })), off: false });
@@ -473,6 +489,118 @@ async function start() {
     if (now) soon = list; else later = list;
     lookForFaces();
   });
+
+  // ---- people ----
+  // Only in events where the user has turned this on. `people` belongs to the open event.
+  let people = null;
+  let grouping = false, groupAgain = null, groupedAt = 0, groupTook = 0, told = 0;
+  const stills = () => [...library.photos.values()].filter((p) => kindOf(p.file) !== 'video');
+  function closePeople(forget = false) {
+    clearTimeout(groupAgain);
+    groupAgain = null;
+    rest = [];
+    if (forget) people?.forget();
+    people = null;
+  }
+  const progress = () => { const all = stills(); return { folder: library.root, total: all.length, done: all.filter((p) => people.has(p)).length, off: faceFinder.broken }; };
+  function sendPeople() {
+    if (!people) return;
+    send('people', { ...progress(), ...people.list(stills(), (p) => faces.get(nameOf(p))) });
+    told = Date.now();
+  }
+  function peopleFound() {
+    if (Date.now() - told > 1000) { send('people', progress()); told = Date.now(); }
+    groupPeople(!rest.length);
+  }
+  /** Sort the faces into people again. It takes longer the more there are, so not after every photo. */
+  async function groupPeople(now = false) {
+    const pause = now ? 0 : groupedAt + Math.max(4000, 10 * groupTook) - Date.now();
+    if (grouping || pause > 0) { // finish with the latest in any case
+      if (now || !groupAgain) { clearTimeout(groupAgain); groupAgain = setTimeout(() => { groupAgain = null; groupPeople(); }, Math.max(pause, 300)); groupAgain.unref(); }
+      return;
+    }
+    const open = people;
+    if (!open || !scanned) return; // it is asked for again after the scan
+    grouping = true;
+    const { version } = open, start = Date.now();
+    try {
+      const list = open.faces(stills());
+      const groups = list.length ? await pool.run({ task: 'people', faces: list.map(({ key, ...face }) => face) }) : [];
+      if (open !== people || !scanned) return;
+      if (version === open.version) { open.settle(list, groups); sendPeople(); } else groupedAt = 0; // the user said something meanwhile
+    } catch (err) { if (!win.isDestroyed()) console.error(`People could not be told apart: ${err.message}`); } finally {
+      grouping = false;
+      groupTook = Date.now() - start;
+      if (open === people && version === open.version) groupedAt = Date.now(); else groupPeople(true);
+    }
+  }
+  /** Look for people in the open event. @param start turn it on for this event, which only the user does */
+  ipcMain.handle('find-people', (_e, start) => {
+    const event = events.current;
+    if (!event || library.root !== event.folder || !scanned) return;
+    if (start && !event.people) events.set(event.folder, { people: true });
+    if (!event.people) return;
+    openFaces();
+    const dir = path.join(peopleDir, coverName(library.root));
+    if (people?.dir !== dir) { closePeople(); people = new People(dir); groupedAt = 0; }
+    rest = stills().filter((p) => !people.has(p)).sort((a, b) => b.time - a.time).map((p) => ({ id: p.id, key: p.key, notes: faces }));
+    if (faceFinder.broken) rest = [];
+    sendPeople(); // as it was the last time
+    groupPeople(!rest.length);
+    lookForFaces();
+  });
+  ipcMain.handle('forget-people', () => {
+    const event = events.current;
+    if (!event) return;
+    closePeople(true);
+    fs.rmSync(path.join(peopleDir, coverName(event.folder)), { recursive: true, force: true });
+    events.set(event.folder, { people: false });
+  });
+  /** Something the user says about people. It shows at once, and can help to recognize more of them. */
+  const say = (channel, work) => ipcMain.handle(channel, (_e, ...args) => {
+    if (!people) throw new Error('People are not looked for in this event');
+    const result = work(...args);
+    sendPeople();
+    groupPeople(true);
+    return result;
+  });
+  say('name-person', (id, name) => people.rename(id, name));
+  say('join-people', (from, into) => people.join(from, into));
+  say('not-person', (id, photos) => people.remove(id, photos.map((p) => library.get(p))));
+  say('undo-people', () => people.undo());
+
+  /** A small picture of a person's face, made when it is first shown. */
+  const portraits = new Map();
+  async function portraitOf(id) {
+    const { cover, photo, face } = people.covers.get(id);
+    const out = path.join(people.dir, 'pictures', `${cover.replace('/', '-')}.webp`);
+    if (fs.existsSync(out)) return out;
+    if (!portraits.has(out)) {
+      const source = ['native', 'converted'].includes(kindOf(photo.file)) ? photo.file : await renders.get(photo, 'full');
+      portraits.set(out, pool.run({ task: 'portrait', source, box: face, out }, true).finally(() => portraits.delete(out)));
+    }
+    await portraits.get(out);
+    return out;
+  }
+  /** The names given to people come along when an event's folder was moved. */
+  function carryPeople(folder, to, moves) {
+    const [old, now] = [folder, to].map((f) => path.join(peopleDir, coverName(f)));
+    closePeople();
+    if (!fs.existsSync(old)) return;
+    try {
+      fs.rmSync(now, { recursive: true, force: true });
+      fs.renameSync(old, now);
+      const names = new Map(moves.map((m) => [`${idOf(m.from)}-${m.was}`, `${idOf(m.to)}-${m.key}`]));
+      const moved = new People(now);
+      moved.follow(names);
+      moved.prints.save(new Set(names.values()));
+      const kept = new Notes(path.join(faceDir, coverName(folder)), FACES);
+      kept.rename(names);
+      kept.file = path.join(faceDir, coverName(to));
+      kept.save(new Set(names.values()));
+      for (const name of fs.readdirSync(path.join(now, 'pictures'))) fs.rmSync(path.join(now, 'pictures', name)); // named after the old paths
+    } catch (err) { console.error(`The people of this event did not come along: ${err.message}`); }
+  }
 
   let comparison = 0; // asking again replaces one that is still running
   ipcMain.handle('find-similar', async () => {
@@ -545,6 +673,7 @@ async function start() {
   app.on('window-all-closed', async () => {
     saveLooks();
     saveFaces();
+    try { if (scanned) people?.savePrints([...library.photos.values()]); } catch (err) { console.error(err.message); }
     try { library.saveAnalysis(); library.saveIndexIfChanged(); } catch (err) { console.error(err.message); }
     pool.close();
     embedder.close();

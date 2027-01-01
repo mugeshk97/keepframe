@@ -26,6 +26,7 @@ Plain JavaScript with no build step.
 - `src/embedder.js`, `src/litert.js`: run the models in processes of their own
 - `src/embed-worker.js`, `src/looks.js`: what photos look like, and its saved results
 - `src/face-worker.js`, `src/faces.js`, `src/notes.js`, `src/facing.js`: the same for faces, and what is made of them
+- `src/people.js`, `src/grouping.js`: who is in the photos of an event, what the user said about it, and how faces are sorted into people
 - `src/renderer/`: what you see
 - `test/`: tests, run by Node itself
 
@@ -34,6 +35,7 @@ Plain JavaScript with no build step.
 - Originals are never edited or overwritten, and deleting always goes through the system trash.
 - Nothing is sent over the internet.
 - A mark must never end up on a different photo.
+- What tells people apart is only saved in events where the user turned it on, and deleting it leaves nothing behind.
 - A change to how files or marks are handled comes with a test.
 
 ## Releases
@@ -41,3 +43,16 @@ Plain JavaScript with no build step.
 Raise `version` in `package.json`, run `npm install --package-lock-only`, commit, then push a tag with the same number, such as `v1.3.0`. GitHub builds the installer into a draft release to check and publish. When a bundled library changes version, update `THIRD-PARTY-NOTICES.md` too.
 
 By contributing, you agree that your work is released under the [MIT license](LICENSE).
+
+## How people are told apart
+
+`SAME` in `src/grouping.js` is how alike two groups of faces must be to be one person. It was chosen with two public sets of labelled photos, which are not part of this repository: the Gallagher Collection Person Dataset (a family album, 589 photos) and 1,513 photos of Labeled Faces in the Wild.
+
+| `SAME` | Family: with the wrong person | Family: share of a person's faces in one group | Labeled Faces: with the wrong person |
+|---|---|---|---|
+| 0.35 | 12 of 854 | 99% | 66 of 1,320 |
+| **0.40** | 6 of 851 | 98% | 9 of 1,226 |
+| 0.45 | 6 of 846 | 96% | 1 of 1,208 |
+| 0.50 | 5 of 838 | 94% | 1 of 1,196 |
+
+If you change the model or the way faces are cut out, measure again and change `PRINTS` in `src/people.js`.
